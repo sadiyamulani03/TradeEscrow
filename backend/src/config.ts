@@ -1,0 +1,124 @@
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import * as viemChains from "viem/chains";
+import type { Chain } from "viem";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+export interface Deployment {
+  chainId: number;
+  deployed: boolean;
+  token: `0x${string}`;
+  escrow: `0x${string}`;
+  startBlock: number;
+  explorer: string;
+}
+
+const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 0x address");
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().default("0.0.0.0"),
+  CHAIN_ID: z.coerce.number().int().positive().default(80002),
+  RPC_URL: z.string().url().optional(),
+  DATABASE_URL: z.string().regex(/^mysql:\/\//, "must be a MySQL URL like mysql://user:password@host:3306/database"),
+  DATABASE_SSL: z.enum(["true", "false"]).default("false"),
+  DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL: z.enum(["true", "false"]).default("false"),
+  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  CORS_ORIGINS: z.string().default("http://localhost:3000"),
+  SIWE_DOMAINS: z.string().default("localhost:3000"),
+  CONFIRMATIONS: z.coerce.number().int().min(0).optional(),
+  LOG_CHUNK: z.coerce.number().int().positive().default(1000),
+  REORG_DEPTH: z.coerce.number().int().positive().default(20),
+  POLL_MS: z.coerce.number().int().positive().default(4000),
+  AUTH_RATE_LIMIT: z.coerce.number().int().positive().default(10),
+  ESCROW_ADDRESS: address.optional(),
+  TOKEN_ADDRESS: address.optional(),
+  START_BLOCK: z.coerce.number().int().min(0).optional(),
+});
+
+export interface Config {
+  nodeEnv: "development" | "test" | "production";
+  port: number;
+  host: string;
+  chain: Chain;
+  rpcUrl: string;
+  databaseUrl: string;
+  databaseSsl: boolean;
+  databaseAllowPublicKeyRetrieval: boolean;
+  jwtSecret: string;
+  corsOrigins: string[];
+  siweDomains: string[];
+  confirmations: number;
+  logChunk: number;
+  reorgDepth: number;
+  pollMs: number;
+  authRateLimit: number;
+  deployment: Deployment;
+}
+
+const DEFAULT_CONFIRMATIONS: Record<number, number> = { 31337: 0, 80002: 5 };
+
+export function findChain(chainId: number): Chain {
+  const chain = Object.values(viemChains).find((c) => (c as Chain).id === chainId) as Chain | undefined;
+  if (!chain) throw new Error(`Unknown CHAIN_ID ${chainId}: not a chain known to viem`);
+  return chain;
+}
+
+export function loadDeployment(chainId: number, overrides: Partial<Deployment> = {}): Deployment {
+  const file = resolve(here, "..", "deployments", `${chainId}.json`);
+  const base: Deployment = existsSync(file)
+    ? (JSON.parse(readFileSync(file, "utf8")) as Deployment)
+    : {
+        chainId,
+        deployed: false,
+        token: "0x0000000000000000000000000000000000000000",
+        escrow: "0x0000000000000000000000000000000000000000",
+        startBlock: 0,
+        explorer: "",
+      };
+  const merged = { ...base, ...overrides };
+  if (overrides.escrow) merged.deployed = true;
+  return merged;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid environment: ${msg}`);
+  }
+  const e = parsed.data;
+  const chain = findChain(e.CHAIN_ID);
+  const rpcUrl = e.RPC_URL ?? chain.rpcUrls.default.http[0];
+  if (!rpcUrl) throw new Error("RPC_URL is required for this chain");
+
+  const overrides: Partial<Deployment> = {};
+  if (e.ESCROW_ADDRESS) overrides.escrow = e.ESCROW_ADDRESS as `0x${string}`;
+  if (e.TOKEN_ADDRESS) overrides.token = e.TOKEN_ADDRESS as `0x${string}`;
+  if (e.START_BLOCK !== undefined) overrides.startBlock = e.START_BLOCK;
+  const deployment = loadDeployment(e.CHAIN_ID, overrides);
+
+  return {
+    nodeEnv: e.NODE_ENV,
+    port: e.PORT,
+    host: e.HOST,
+    chain,
+    rpcUrl,
+    databaseUrl: e.DATABASE_URL,
+    databaseSsl: e.DATABASE_SSL === "true",
+    databaseAllowPublicKeyRetrieval: e.DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL === "true",
+    jwtSecret: e.JWT_SECRET,
+    corsOrigins: e.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
+    siweDomains: e.SIWE_DOMAINS.split(",").map((s) => s.trim()).filter(Boolean),
+    confirmations: e.CONFIRMATIONS ?? DEFAULT_CONFIRMATIONS[e.CHAIN_ID] ?? 5,
+    logChunk: e.LOG_CHUNK,
+    reorgDepth: e.REORG_DEPTH,
+    pollMs: e.POLL_MS,
+    authRateLimit: e.AUTH_RATE_LIMIT,
+    deployment,
+  };
+}

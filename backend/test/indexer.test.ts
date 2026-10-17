@@ -1,0 +1,137 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { Indexer } from "../src/indexer.js";
+import { buildApp } from "../src/app.js";
+import { Driver, startChain, testConfig, createTestDb, type Chain } from "./helpers.js";
+
+let chain: Chain;
+let d: Driver;
+let app: FastifyInstance;
+let indexer: Indexer;
+let tdb: Awaited<ReturnType<typeof createTestDb>>;
+
+beforeAll(async () => {
+  chain = await startChain();
+  d = new Driver(chain);
+  const cfg = testConfig(chain);
+  tdb = await createTestDb();
+  const db = tdb.pool;
+  indexer = new Indexer(db, chain.pub, { escrow: chain.escrow, startBlock: chain.startBlock, confirmations: 0, chunk: 5, reorgDepth: 5 });
+  app = await buildApp({ cfg, db, client: chain.pub, indexer });
+});
+afterAll(async () => { await app?.close(); chain?.stop(); await tdb?.drop(); });
+
+const getDeal = async (id: string) => (await app.inject({ url: `/api/deals/${id}` })).json();
+
+describe("indexer + API against a real chain", () => {
+  it("indexes the happy path: open → fund → ship → approve", async () => {
+    const id = await d.open(1_000_00n);
+    await d.fund(id); await d.ship(id); await d.approve(id);
+    const r = await indexer.syncOnce();
+    expect(r.events).toBeGreaterThanOrEqual(4);
+
+    const body = await getDeal(id);
+    expect(body.deal.status).toBe("Released");
+    expect(body.deal.amount).toBe("100000");
+    expect(body.deal.evidenceHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(body.deal.settlement).toEqual({ toExporter: "99000", fee: "1000" }); // 1% fee
+    expect(body.timeline.map((e: { event: string }) => e.event)).toEqual(["DealOpened", "DealFunded", "DealShipped", "DealReleased"]);
+    expect(body.onChainStatus).toBe("Released");
+    expect(body.inSync).toBe(true);
+  });
+
+  it("indexes a dispute resolved pro-rata by the arbiter", async () => {
+    const id = await d.open(1_000_00n);
+    await d.fund(id); await d.ship(id); await d.dispute(id); await d.resolve(id, 3000);
+    await indexer.syncOnce();
+    const { deal } = await getDeal(id);
+    expect(deal.status).toBe("Resolved");
+    expect(deal.settlement).toMatchObject({ importerBps: 3000, toImporter: "30000", toExporter: "69300", fee: "700", byTimeout: false });
+    expect(deal.disputedAt).toBeGreaterThan(0);
+  });
+
+  it("indexes arbiter-timeout 50/50, reclaim, claim-after-window and cancel", async () => {
+    const timeout = await d.open(2_000_00n, 300);
+    await d.fund(timeout); await d.ship(timeout); await d.dispute(timeout);
+    await d.warp(301);
+    await d.send((await import("./helpers.js")).stranger, "resolveTimeout", [timeout]);
+
+    const reclaim = await d.open(500_00n, 300, 600);
+    await d.fund(reclaim);
+    await d.warp(601);
+    await d.send((await import("./helpers.js")).importer, "reclaimIfNotShipped", [reclaim]);
+
+    const claim = await d.open(700_00n, 300);
+    await d.fund(claim); await d.ship(claim);
+    await d.warp(301);
+    await d.send((await import("./helpers.js")).stranger, "claimAfterWindow", [claim]);
+
+    const cancel = await d.open(100_00n);
+    await d.send((await import("./helpers.js")).exporter, "cancelUnfunded", [cancel]);
+
+    await indexer.syncOnce();
+    expect((await getDeal(timeout)).deal.settlement.byTimeout).toBe(true);
+    expect((await getDeal(timeout)).deal.status).toBe("Resolved");
+    expect((await getDeal(reclaim)).deal.status).toBe("Reclaimed");
+    expect((await getDeal(reclaim)).deal.settlement).toEqual({ toImporter: "50000" });
+    expect((await getDeal(claim)).deal.status).toBe("Released");
+    expect((await getDeal(cancel)).deal.status).toBe("Cancelled");
+  });
+
+  it("is idempotent: syncing again changes nothing", async () => {
+    const before = (await app.inject({ url: "/api/stats" })).json();
+    await indexer.syncOnce(); await indexer.syncOnce();
+    const after = (await app.inject({ url: "/api/stats" })).json();
+    expect(after).toEqual(before);
+  });
+
+  it("lists by wallet and role, filters by status, paginates", async () => {
+    const { exporter, importer } = await import("./helpers.js");
+    const all = (await app.inject({ url: `/api/deals?address=${exporter.address}` })).json();
+    expect(all.total).toBeGreaterThanOrEqual(6);
+    const asImporter = (await app.inject({ url: `/api/deals?address=${importer.address}&role=importer&status=Released` })).json();
+    expect(asImporter.deals.every((x: { status: string }) => x.status === "Released")).toBe(true);
+    const asExporterOfNobody = (await app.inject({ url: `/api/deals?address=${importer.address}&role=exporter` })).json();
+    expect(asExporterOfNobody.total).toBe(0);
+    const page = (await app.inject({ url: `/api/deals?limit=2&offset=1` })).json();
+    expect(page.deals).toHaveLength(2);
+  });
+
+  it("reports stats that add up", async () => {
+    const s = (await app.inject({ url: "/api/stats" })).json();
+    expect(s.totalDeals).toBe(Object.values(s.byStatus as Record<string, number>).reduce((a, b) => a + b, 0));
+    expect(BigInt(s.feesCollected)).toBeGreaterThan(0n);
+    expect(s.tokenDecimals).toBe(2);
+  });
+
+  it("exposes public chain config", async () => {
+    const c = (await app.inject({ url: "/api/config" })).json();
+    expect(c).toMatchObject({ chainId: 31337, deployed: true, tokenDecimals: 2, tokenSymbol: "mDDSC" });
+    expect(c.escrow.toLowerCase()).toBe(chain.escrow.toLowerCase());
+  });
+
+  it("recovers from a chain reorg (snapshot revert) by rewinding and re-indexing", async () => {
+    const snap = await chain.test.snapshot();
+    const ghost = await d.open(333_00n);
+    await indexer.syncOnce();
+    expect((await getDeal(ghost)).deal.status).toBe("Unfunded");
+
+    await chain.test.revert({ id: snap });          // the block containing `ghost` disappears
+    await chain.test.mine({ blocks: 8 });           // new, different blocks take its place
+    await indexer.syncOnce();
+
+    const res = await app.inject({ url: `/api/deals/${ghost}` });
+    expect(res.statusCode).toBe(404);               // reorged-out deal is gone
+    // and the indexer keeps working afterwards
+    const real = await d.open(444_00n);
+    await indexer.syncOnce();
+    expect((await getDeal(real)).deal.status).toBe("Unfunded");
+  });
+
+  it("readiness reports healthy once synced", async () => {
+    await indexer.syncOnce();
+    const r = await app.inject({ url: "/ready" });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().ready).toBe(true);
+  });
+});

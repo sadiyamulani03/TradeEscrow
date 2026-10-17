@@ -1,0 +1,162 @@
+import { parseEventLogs, type Abi, type PublicClient } from "viem";
+import { exec, kvGet, kvSet, rows, tx, type Pool } from "./db.js";
+import { applyEvent, rebuildDeals, type IndexedEvent } from "./deals.js";
+import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
+
+export interface IndexerOptions {
+  escrow: `0x${string}`;
+  startBlock: number;
+  confirmations: number;
+  chunk: number;
+  reorgDepth: number;
+}
+
+export interface IndexerStatus {
+  lastBlock: number | null;
+  head: number | null;
+  lag: number | null;
+  running: boolean;
+  lastError: string | null;
+}
+
+const ser = (v: unknown): string => (typeof v === "bigint" ? v.toString() : String(v));
+
+export class Indexer {
+  private timer: NodeJS.Timeout | null = null;
+  private busy = false;
+  private head: number | null = null;
+  private last: number | null = null;
+  private lastError: string | null = null;
+
+  constructor(
+    private pool: Pool,
+    private client: PublicClient,
+    private opts: IndexerOptions,
+    private log: { info: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void } = console as never,
+  ) {}
+
+  async lastBlock(): Promise<number> {
+    const v = await kvGet(this.pool, "last_block");
+    this.last = v === undefined ? this.opts.startBlock - 1 : Number(v);
+    return this.last;
+  }
+
+  status(): IndexerStatus {
+    return {
+      lastBlock: this.last,
+      head: this.head,
+      lag: this.head === null || this.last === null ? null : Math.max(0, this.head - this.last),
+      running: this.timer !== null,
+      lastError: this.lastError,
+    };
+  }
+
+  /** Detect a reorg by comparing the stored hash of our last block with the chain; rewind if different. */
+  private async handleReorg(): Promise<void> {
+    const last = await this.lastBlock();
+    const storedHash = await kvGet(this.pool, "last_hash");
+    if (last < this.opts.startBlock || !storedHash) return;
+    const onChain = await this.client.getBlock({ blockNumber: BigInt(last) }).catch(() => null);
+    if (onChain && onChain.hash === storedHash) return;
+
+    const newLast = Math.max(this.opts.startBlock - 1, last - this.opts.reorgDepth);
+    this.log.info({ last, newLast }, "reorg detected, rewinding");
+    await tx(this.pool, async (c) => {
+      const affected = await rows<{ deal_id: string }>(c, "SELECT DISTINCT deal_id FROM events WHERE block_number > ?", [newLast]);
+      await exec(c, "DELETE FROM events WHERE block_number > ?", [newLast]);
+      await rebuildDeals(c, affected.map((r) => r.deal_id));
+      await kvSet(c, "last_block", String(newLast));
+      await kvSet(c, "last_hash", ""); // hash at newLast is unknown; accept it and re-sync forward
+    });
+    this.last = newLast;
+  }
+
+  /** Index everything up to (head - confirmations). Safe to call repeatedly; idempotent. */
+  async syncOnce(): Promise<{ from: number; to: number; events: number }> {
+    const headBig = await this.client.getBlockNumber({ cacheTime: 0 }); // viem caches this by default; we need the real head
+    this.head = Number(headBig);
+    const safe = this.head - this.opts.confirmations;
+
+    await this.handleReorg();
+
+    let from = (await this.lastBlock()) + 1;
+    let total = 0;
+    const startedAt = from;
+    while (from <= safe) {
+      const to = Math.min(from + this.opts.chunk - 1, safe);
+      const logs = await this.client.getLogs({ address: this.opts.escrow, fromBlock: BigInt(from), toBlock: BigInt(to) });
+      const parsed = parseEventLogs({ abi: escrowAbi as Abi, logs, strict: false });
+
+      const blockNums = [...new Set([...parsed.map((l) => Number(l.blockNumber)), to])];
+      const blocks = new Map<number, { time: number; hash: string }>();
+      await Promise.all(
+        blockNums.map(async (n) => {
+          const b = await this.client.getBlock({ blockNumber: BigInt(n) });
+          blocks.set(n, { time: Number(b.timestamp), hash: b.hash });
+        }),
+      );
+
+      const events: IndexedEvent[] = [];
+      for (const l of parsed) {
+        const name = (l as { eventName?: string }).eventName;
+        const args = (l as { args?: Record<string, unknown> }).args ?? {};
+        if (!name || !args.dealId) continue; // FeeUpdated / TreasuryUpdated carry no deal
+        const b = blocks.get(Number(l.blockNumber))!;
+        events.push({
+          blockNumber: Number(l.blockNumber),
+          logIndex: Number(l.logIndex),
+          txHash: l.transactionHash as string,
+          blockHash: b.hash,
+          blockTime: b.time,
+          dealId: String(args.dealId).toLowerCase(),
+          name,
+          args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, ser(v)])),
+        });
+      }
+      events.sort((x, y) => x.blockNumber - y.blockNumber || x.logIndex - y.logIndex);
+
+      await tx(this.pool, async (c) => {
+        for (const ev of events) {
+          const res = await exec(
+            c,
+            `INSERT IGNORE INTO events (block_number, log_index, tx_hash, block_hash, block_time, deal_id, name, args)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [ev.blockNumber, ev.logIndex, ev.txHash, ev.blockHash, ev.blockTime, ev.dealId, ev.name, JSON.stringify(ev.args)],
+          );
+          if (res.affectedRows > 0) await applyEvent(c, ev);
+        }
+        await kvSet(c, "last_block", String(to));
+        await kvSet(c, "last_hash", blocks.get(to)!.hash);
+      });
+      this.last = to;
+      total += events.length;
+      from = to + 1;
+    }
+    this.lastError = null;
+    return { from: startedAt, to: Math.max(startedAt - 1, Math.min(safe, this.head)), events: total };
+  }
+
+  start(intervalMs: number): void {
+    if (this.timer) return;
+    const tick = async () => {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        const r = await this.syncOnce();
+        if (r.events > 0) this.log.info(r, "indexed events");
+      } catch (err) {
+        this.lastError = err instanceof Error ? err.message : String(err);
+        this.log.error({ err: this.lastError }, "index sync failed");
+      } finally {
+        this.busy = false;
+      }
+    };
+    void tick();
+    this.timer = setInterval(tick, intervalMs);
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+}

@@ -1,0 +1,64 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: cd contracts && npm ci
+      - run: cd contracts && forge build
+      - run: cd contracts && forge test -vvv
+      - name: Coverage
+        run: cd contracts && forge coverage --no-match-coverage "(test|script)"
+      - name: Committed ABIs match the compiled contracts
+        run: |
+          node scripts/export-artifacts.mjs
+          git diff --exit-code -- backend/src/abi frontend/src/lib/abi contracts/artifacts
+      - name: Slither
+        uses: crytic/slither-action@v0.4.0
+        with:
+          target: contracts
+          slither-args: --filter-paths "node_modules|lib|test|script"
+          fail-on: medium
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1   # provides anvil for the integration tests
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck -w backend
+      - run: npm run test -w backend
+      - run: npm run build -w backend
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck -w frontend
+      - run: npm run test -w frontend
+      - run: npm run build -w frontend
+      - run: npm audit --omit=dev --audit-level=high
