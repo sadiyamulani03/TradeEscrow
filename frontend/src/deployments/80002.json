@@ -1,0 +1,9 @@
+{
+  "chainId": 80002,
+  "deployed": false,
+  "token": "0x0000000000000000000000000000000000000000",
+  "escrow": "0x0000000000000000000000000000000000000000",
+  "startBlock": 0,
+  "explorer": "https://amoy.polygonscan.com",
+  "note": "Placeholder. 'npm run deploy:amoy' overwrites this with the real addresses."
+}
