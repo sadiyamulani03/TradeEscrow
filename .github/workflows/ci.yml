@@ -13,6 +13,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: cd contracts && npm ci
+      - run: cd contracts && forge install foundry-rs/forge-std
       - run: cd contracts && forge build
       - run: cd contracts && forge test -vvv
       - name: Coverage
@@ -47,6 +48,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: cd contracts && npm ci
+      - run: cd contracts && forge install foundry-rs/forge-std
+      - run: cd contracts && forge build
+      - run: node scripts/export-artifacts.mjs
       - run: npm run typecheck -w backend
       - run: npm run test -w backend
       - run: npm run build -w backend
