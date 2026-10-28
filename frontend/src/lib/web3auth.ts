@@ -48,11 +48,12 @@ export function getWeb3Auth(): Web3AuthNoModal {
 
 let ready: Promise<Web3AuthNoModal> | null = null;
 
-/** Initialises Web3Auth at most once, the first time anything needs it. */
+/** Initialises Web3Auth at most once, the first time anything needs it. Times out after 15s so a failed load doesn't leave the connect spinner spinning forever. */
 export function initWeb3Auth(): Promise<Web3AuthNoModal> {
   if (!ready) {
     const w = getWeb3Auth();
-    ready = w.init().then(() => w);
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Web3Auth init timed out")), 15_000));
+    ready = Promise.race([w.init().then(() => w), timeout]);
   }
   return ready;
 }
