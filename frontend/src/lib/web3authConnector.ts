@@ -11,6 +11,8 @@ import { getWeb3Auth, initWeb3Auth, WEB3AUTH_ENABLED } from "./web3auth";
 
 const asAccounts = (a: unknown): readonly `0x${string}`[] => (a as string[]).map((x) => x as `0x${string}`);
 
+let storedProvider: Web3AuthEIP1193Provider | null = null;
+
 /**
  * Wraps Web3Auth's "Continue with Google" flow as one more wagmi connector, so the rest of the
  * app (useAccount, useWriteContract, etc.) treats a Google-signed-in wallet exactly like any
@@ -27,9 +29,35 @@ export function googleConnector() {
       _parameters?: { chainId?: number; isReconnecting?: boolean; withCapabilities?: withCapabilities | boolean },
     ) {
       const w = await initWeb3Auth();
-      await w.connectTo(WALLET_CONNECTORS.AUTH, { authConnection: AUTH_CONNECTION.GOOGLE });
-      const provider = w.provider;
-      if (!provider) throw new Error("Google sign-in did not return a wallet");
+      console.log("[web3auth] connect: connected=", w.connected, "provider=", !!w.provider);
+      let provider: Web3AuthEIP1193Provider | null = null;
+      if (!w.connected) {
+        try {
+          await w.connectTo(WALLET_CONNECTORS.AUTH, { authConnection: AUTH_CONNECTION.GOOGLE });
+        } catch (e: any) {
+          const msg = e instanceof Error ? e.message : String(e);
+          const extra = e?.code !== undefined ? ` (code=${e.code})` : "";
+          throw new Error(`Google sign-in failed: ${msg}${extra}`);
+        }
+        // Web3Auth populates w.provider asynchronously after connectTo resolves; poll for up to 30s.
+        for (let i = 0; i < 60; i++) {
+          provider = w.provider as unknown as Web3AuthEIP1193Provider | null;
+          if (provider) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      } else {
+        provider = w.provider as unknown as Web3AuthEIP1193Provider | null;
+      }
+      console.log("[web3auth] connect: after poll provider=", !!provider);
+      if (!provider) {
+        const w2 = getWeb3Auth();
+        throw new Error(
+          `Google auth succeeded but Web3Auth exposed no Ethereum provider (connected=${w2.connected}, provider=${!!w2.provider}). ` +
+            "Likely cause: the Web3Auth project's configured chains don't include this chain (Polygon Amoy 80002), or Google login isn't enabled in the Web3Auth dashboard. " +
+            "Check Web3Auth dashboard → Plug and Play project → Connections → Google, and ensure the chain is whitelisted with an RPC URL.",
+        );
+      }
+      storedProvider = provider;
       const [accounts, chainIdHex] = await Promise.all([
         provider.request({ method: "eth_accounts" }) as Promise<string[]>,
         provider.request({ method: "eth_chainId" }) as Promise<string>,
@@ -43,6 +71,7 @@ export function googleConnector() {
     async disconnect() {
       const w = getWeb3Auth();
       if (w.connected) await w.logout();
+      storedProvider = null;
       config.emitter.emit("disconnect");
     },
 
@@ -57,9 +86,11 @@ export function googleConnector() {
     },
 
     async getProvider() {
+      if (storedProvider) return storedProvider;
       const w = getWeb3Auth();
       if (!w.provider) throw new Error("Not connected with Google yet");
-      return w.provider as unknown as Web3AuthEIP1193Provider;
+      storedProvider = w.provider as unknown as Web3AuthEIP1193Provider;
+      return storedProvider;
     },
 
     async isAuthorized() {
