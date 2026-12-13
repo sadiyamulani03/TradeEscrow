@@ -1,0 +1,118 @@
+import type { Pool } from "./db.js";
+import { rows } from "./db.js";
+
+const OPTS = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+export interface Migration { id: number; name: string; statements: string[] }
+
+/**
+ * Append-only list. Never edit a migration that has shipped: add a new one.
+ * Note: MySQL commits DDL implicitly, so migrations are not transactional; each statement is idempotent
+ * (IF NOT EXISTS) so a half-applied migration can simply be re-run.
+ */
+export const MIGRATIONS: Migration[] = [
+  {
+    id: 1,
+    name: "init",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS kv (
+  k VARCHAR(64) NOT NULL,
+  v TEXT NOT NULL,
+  PRIMARY KEY (k)
+) ${OPTS}`,
+
+      `CREATE TABLE IF NOT EXISTS events (
+  block_number BIGINT UNSIGNED NOT NULL,
+  log_index    INT UNSIGNED    NOT NULL,
+  tx_hash      CHAR(66)        NOT NULL,
+  block_hash   CHAR(66)        NOT NULL,
+  block_time   BIGINT UNSIGNED NOT NULL,
+  deal_id      CHAR(66)        NOT NULL,
+  name         VARCHAR(32)     NOT NULL,
+  args         JSON            NOT NULL,
+  PRIMARY KEY (block_number, log_index),
+  KEY events_deal (deal_id)
+) ${OPTS}`,
+
+      `CREATE TABLE IF NOT EXISTS deals (
+  id              CHAR(66)         NOT NULL,
+  exporter        CHAR(42)         NOT NULL,
+  importer        CHAR(42)         NOT NULL,
+  arbiter         CHAR(42)         NOT NULL,
+  amount          DECIMAL(30,0) UNSIGNED NOT NULL,
+  export_deadline BIGINT UNSIGNED  NOT NULL,
+  dispute_window  BIGINT UNSIGNED  NOT NULL,
+  fee_bps         SMALLINT UNSIGNED NOT NULL,
+  status          ENUM('Unfunded','Funded','Shipped','Released','Reclaimed','Disputed','Resolved','Cancelled') NOT NULL,
+  shipped_at      BIGINT UNSIGNED  NULL,
+  disputed_at     BIGINT UNSIGNED  NULL,
+  evidence_hash   CHAR(66)         NULL,
+  fee_paid        DECIMAL(30,0) UNSIGNED NOT NULL DEFAULT 0,
+  settlement      JSON             NULL,
+  opened_block    BIGINT UNSIGNED  NOT NULL,
+  opened_at       BIGINT UNSIGNED  NOT NULL,
+  updated_block   BIGINT UNSIGNED  NOT NULL,
+  updated_at      BIGINT UNSIGNED  NOT NULL,
+  PRIMARY KEY (id),
+  KEY deals_exporter (exporter, opened_block),
+  KEY deals_importer (importer, opened_block),
+  KEY deals_arbiter  (arbiter, opened_block),
+  KEY deals_status   (status)
+) ${OPTS}`,
+
+      `CREATE TABLE IF NOT EXISTS nonces (
+  nonce      CHAR(32)        NOT NULL,
+  expires_at BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (nonce),
+  KEY nonces_expiry (expires_at)
+) ${OPTS}`,
+
+      // Deliberately no foreign key to deals: a chain reorg may delete and re-create a deal row,
+      // and private notes must survive that.
+      `CREATE TABLE IF NOT EXISTS deal_meta (
+  deal_id     CHAR(66)        NOT NULL,
+  title       VARCHAR(120)    NULL,
+  goods       TEXT            NULL,
+  invoice_ref VARCHAR(80)     NULL,
+  notes       TEXT            NULL,
+  updated_by  CHAR(42)        NOT NULL,
+  updated_at  BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (deal_id)
+) ${OPTS}`,
+    ],
+  },
+];
+
+/** Run pending migrations. A MySQL named lock makes this safe if several instances boot at once. */
+export async function migrate(pool: Pool): Promise<number[]> {
+  const c = await pool.getConnection();
+  const done: number[] = [];
+  try {
+    const [lockRows] = (await c.query("SELECT GET_LOCK('tradeescrow_migrate', 60) AS got")) as unknown as [Array<{ got: number }>];
+    if (lockRows[0]?.got !== 1) throw new Error("Could not acquire the migration lock");
+
+    await c.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+  id         INT UNSIGNED NOT NULL,
+  name       VARCHAR(100) NOT NULL,
+  applied_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id)
+) ${OPTS}`);
+    const applied = new Set((await rows<{ id: number }>(c, "SELECT id FROM schema_migrations")).map((r) => r.id));
+    for (const m of MIGRATIONS) {
+      if (applied.has(m.id)) continue;
+      for (const s of m.statements) await c.query(s);
+      await c.query("INSERT INTO schema_migrations (id, name) VALUES (?, ?)", [m.id, m.name]);
+      done.push(m.id);
+    }
+  } finally {
+    try { await c.query("SELECT RELEASE_LOCK('tradeescrow_migrate')"); } catch { /* connection may be gone */ }
+    c.release();
+  }
+  return done;
+}
+
+/** The full schema as SQL text. Committed as backend/db/schema.sql and checked for drift by a test. */
+export function renderSchema(): string {
+  const body = MIGRATIONS.flatMap((m) => m.statements.map((s) => `${s};`)).join("\n\n");
+  return `-- TradeEscrow MySQL schema (generated from src/migrations.ts: run \`npm run db:schema -w backend\`).\n-- MySQL 8.0+, InnoDB, utf8mb4.\n\n${body}\n`;
+}

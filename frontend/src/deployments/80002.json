@@ -1,0 +1,14 @@
+{
+  "chainId": 80002,
+  "deployed": true,
+  "token": "0xcd4abf7ff1ddda61b3401f8453d0c75ee7aec8a1",
+  "escrow": "0xe2d250c855af63e2f07df8d14d53c1f62a5e81bd",
+  "startBlock": 55322661,
+  "deployer": "0x81a4d25ae3f981a67ab6098aa8ea2b7b821d734e",
+  "txHashes": {
+    "token": "0x6cfa694d207ed043999e157009f22852885f079812d5b215eb07df9f03afc9f6",
+    "escrow": "0xf70ae227470c7cc66ccc762ff59815b9960a54c848697064c8369b4e4285901f"
+  },
+  "explorer": "https://amoy.polygonscan.com",
+  "recordedAt": "2026-12-13T07:04:47.312Z"
+}

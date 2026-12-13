@@ -1,0 +1,282 @@
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import cookie from "@fastify/cookie";
+import jwt from "@fastify/jwt";
+import { z } from "zod";
+import type { PublicClient, Abi } from "viem";
+import type { Config } from "./config.js";
+import { exec, one, parseJson, rows, type Pool } from "./db.js";
+import type { Indexer } from "./indexer.js";
+import { STATUS, serializeDeal, type DealRow } from "./deals.js";
+import { AuthError, issueNonce, verifySiwe } from "./auth.js";
+import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
+import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
+
+export interface AppContext {
+  cfg: Config;
+  db: Pool;
+  client: PublicClient;
+  indexer: Indexer;
+  logger?: boolean | object;
+}
+
+const COOKIE = "te_session";
+const SESSION_HOURS = 12;
+
+const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "Invalid address").transform((s) => s.toLowerCase());
+const dealIdSchema = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "Invalid deal id").transform((s) => s.toLowerCase());
+
+const ListQuery = z.object({
+  address: addr.optional(),
+  role: z.enum(["exporter", "importer", "arbiter"]).optional(),
+  status: z.enum(STATUS.filter((s) => s !== "None") as unknown as [string, ...string[]]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const MetaBody = z.object({
+  title: z.string().trim().max(120).optional(),
+  goods: z.string().trim().max(2000).optional(),
+  invoiceRef: z.string().trim().max(80).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+
+const VerifyBody = z.object({
+  message: z.string().min(20).max(4000),
+  signature: z.string().regex(/^0x[0-9a-fA-F]+$/).max(4000),
+});
+
+export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
+  const { cfg, db, client, indexer } = ctx;
+  const app = Fastify({
+    logger: ctx.logger ?? (cfg.nodeEnv === "test" ? false : { redact: ["req.headers.cookie", "req.headers.authorization"] }),
+    trustProxy: true,
+    bodyLimit: 32 * 1024,
+  });
+
+  await app.register(helmet, { contentSecurityPolicy: false }); // API serves JSON only
+  await app.register(cors, {
+    origin: cfg.corsOrigins,
+    credentials: true,
+    methods: ["GET", "PUT", "POST", "OPTIONS"],
+  });
+  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+  await app.register(cookie);
+  await app.register(jwt, {
+    secret: cfg.jwtSecret,
+    cookie: { cookieName: COOKIE, signed: false },
+    sign: { expiresIn: `${SESSION_HOURS}h` },
+  });
+
+  const dep = cfg.deployment;
+
+  // ───────── helpers ─────────
+  let decimalsCache: number | null = null;
+  async function tokenDecimals(): Promise<number> {
+    if (decimalsCache !== null) return decimalsCache;
+    if (!dep.deployed) return 2;
+    try {
+      const d = await client.readContract({ address: dep.token, abi: tokenAbi as Abi, functionName: "decimals" });
+      decimalsCache = Number(d);
+      return decimalsCache;
+    } catch {
+      return 2;
+    }
+  }
+
+  async function currentUser(req: FastifyRequest): Promise<string | null> {
+    try {
+      await req.jwtVerify({ onlyCookie: true });
+      return String((req.user as { sub: string }).sub);
+    } catch {
+      return null;
+    }
+  }
+
+  const getDealRow = (id: string) => one<DealRow>(db, "SELECT * FROM deals WHERE id = ?", [id]);
+
+  // ───────── health ─────────
+  app.get("/health", async () => ({ ok: true }));
+
+  app.get("/ready", async (_req, reply) => {
+    const problems: string[] = [];
+    try { await rows(db, "SELECT 1"); } catch { problems.push("database"); }
+    if (!dep.deployed) problems.push("contracts not deployed on this chain");
+    try { await client.getBlockNumber({ cacheTime: 0 }); } catch { problems.push("rpc"); }
+    const st = indexer.status();
+    if (dep.deployed && st.lag !== null && st.lag > cfg.confirmations + 100) problems.push(`indexer lagging (${st.lag} blocks)`);
+    if (st.lastError) problems.push(`indexer error: ${st.lastError}`);
+    return reply.code(problems.length ? 503 : 200).send({ ready: problems.length === 0, problems, indexer: st });
+  });
+
+  // ───────── public chain config ─────────
+  app.get("/api/config", async () => ({
+    chainId: cfg.chain.id,
+    chainName: cfg.chain.name,
+    deployed: dep.deployed,
+    escrow: dep.deployed ? dep.escrow : null,
+    token: dep.deployed ? dep.token : null,
+    tokenDecimals: await tokenDecimals(),
+    tokenSymbol: "mDDSC",
+    explorer: dep.explorer || cfg.chain.blockExplorers?.default.url || "",
+    confirmations: cfg.confirmations,
+    indexer: indexer.status(),
+  }));
+
+  // ───────── deals (public chain data) ─────────
+  app.get("/api/deals", async (req, reply) => {
+    const q = ListQuery.safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Invalid query", details: q.error.flatten().fieldErrors });
+    const { address, role, status, limit, offset } = q.data;
+
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (address) {
+      if (role) { where.push(`${role} = ?`); params.push(address); }
+      else { where.push("(exporter = ? OR importer = ? OR arbiter = ?)"); params.push(address, address, address); }
+    } else if (role) {
+      return reply.code(400).send({ error: "role requires address" });
+    }
+    if (status) { where.push("status = ?"); params.push(status); }
+    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+    const found = await rows<DealRow>(
+      db, `SELECT * FROM deals ${clause} ORDER BY opened_block DESC, id LIMIT ? OFFSET ?`, [...params, limit, offset],
+    );
+    const total = Number((await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM deals ${clause}`, params))!.n);
+    return { total, limit, offset, deals: found.map(serializeDeal) };
+  });
+
+  app.get("/api/deals/:id", async (req, reply) => {
+    const id = dealIdSchema.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid deal id" });
+    const row = await getDealRow(id.data);
+    if (!row) return reply.code(404).send({ error: "Deal not indexed (yet). It may still be waiting for confirmations." });
+
+    const events = await rows<{ block_number: number; log_index: number; tx_hash: string; block_time: number; name: string; args: unknown }>(
+      db, "SELECT block_number, log_index, tx_hash, block_time, name, args FROM events WHERE deal_id = ? ORDER BY block_number, log_index", [id.data],
+    );
+
+    // Cross-check the indexed status against the chain itself.
+    let onChainStatus: string | null = null;
+    try {
+      const d = (await client.readContract({
+        address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [id.data as `0x${string}`],
+      })) as { status: number };
+      onChainStatus = STATUS[Number(d.status)] ?? null;
+    } catch { /* rpc unavailable: report unknown rather than guess */ }
+
+    return {
+      deal: serializeDeal(row),
+      timeline: events.map((e) => ({
+        event: e.name, blockNumber: Number(e.block_number), txHash: e.tx_hash, time: Number(e.block_time),
+        args: parseJson<Record<string, string>>(e.args),
+      })),
+      onChainStatus,
+      inSync: onChainStatus === null ? null : onChainStatus === row.status,
+    };
+  });
+
+  app.get("/api/stats", async () => {
+    // Totals are computed by MySQL on exact DECIMAL(30,0) values, so there is no floating-point rounding.
+    const groups = await rows<{ status: string; n: number; total: string }>(
+      db, "SELECT status, COUNT(*) AS n, SUM(amount) AS total FROM deals GROUP BY status",
+    );
+    const fees = (await one<{ f: string }>(db, "SELECT COALESCE(SUM(fee_paid), 0) AS f FROM deals"))!.f;
+    const byStatus: Record<string, number> = {};
+    let locked = 0n, settled = 0n, totalDeals = 0;
+    for (const g of groups) {
+      byStatus[g.status] = Number(g.n);
+      totalDeals += Number(g.n);
+      const t = BigInt(g.total ?? "0");
+      if (["Funded", "Shipped", "Disputed"].includes(g.status)) locked += t;
+      if (["Released", "Resolved", "Reclaimed"].includes(g.status)) settled += t;
+    }
+    return {
+      totalDeals, byStatus,
+      lockedAmount: locked.toString(), settledAmount: settled.toString(), feesCollected: BigInt(fees).toString(),
+      tokenDecimals: await tokenDecimals(),
+    };
+  });
+
+  // ───────── auth (Sign-In With Ethereum) ─────────
+  app.post("/api/auth/nonce", { config: { rateLimit: { max: cfg.authRateLimit * 2, timeWindow: "1 minute" } } }, async () => ({
+    nonce: await issueNonce(db),
+  }));
+
+  app.post("/api/auth/verify", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const body = VerifyBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid body" });
+    try {
+      const address = await verifySiwe({
+        db, client, message: body.data.message, signature: body.data.signature as `0x${string}`,
+        allowedDomains: cfg.siweDomains, chainId: cfg.chain.id,
+      });
+      const token = app.jwt.sign({ sub: address });
+      reply.setCookie(COOKIE, token, {
+        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600,
+      });
+      return { address };
+    } catch (err) {
+      if (err instanceof AuthError) return reply.code(401).send({ error: err.message });
+      req.log.error(err);
+      return reply.code(401).send({ error: "Could not verify signature" });
+    }
+  });
+
+  app.get("/api/auth/me", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    return { address: user };
+  });
+
+  app.post("/api/auth/logout", async (_req, reply) => {
+    reply.clearCookie(COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
+  // ───────── private deal notes (participants only) ─────────
+  async function participantGuard(req: FastifyRequest, reply: import("fastify").FastifyReply) {
+    const user = await currentUser(req);
+    if (!user) { reply.code(401).send({ error: "Sign in with your wallet first" }); return null; }
+    const id = dealIdSchema.safeParse((req.params as { id: string }).id);
+    if (!id.success) { reply.code(400).send({ error: "Invalid deal id" }); return null; }
+    const row = await getDealRow(id.data);
+    if (!row) { reply.code(404).send({ error: "Deal not found" }); return null; }
+    if (![row.exporter, row.importer, row.arbiter].includes(user)) {
+      reply.code(403).send({ error: "Only the exporter, importer or arbiter can see these notes" });
+      return null;
+    }
+    return { user, id: id.data };
+  }
+
+  app.get("/api/deals/:id/meta", async (req, reply) => {
+    const g = await participantGuard(req, reply);
+    if (!g) return;
+    const m = await one<{ title: string | null; goods: string | null; invoice_ref: string | null; notes: string | null; updated_by: string; updated_at: number }>(
+      db, "SELECT * FROM deal_meta WHERE deal_id = ?", [g.id],
+    );
+    return { meta: m ? { title: m.title, goods: m.goods, invoiceRef: m.invoice_ref, notes: m.notes, updatedBy: m.updated_by, updatedAt: Number(m.updated_at) } : null };
+  });
+
+  app.put("/api/deals/:id/meta", async (req, reply) => {
+    const g = await participantGuard(req, reply);
+    if (!g) return;
+    const body = MetaBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid notes", details: body.error.flatten().fieldErrors });
+    const b = body.data;
+    await exec(
+      db,
+      `INSERT INTO deal_meta (deal_id, title, goods, invoice_ref, notes, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE title = VALUES(title), goods = VALUES(goods), invoice_ref = VALUES(invoice_ref),
+         notes = VALUES(notes), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`,
+      [g.id, b.title ?? null, b.goods ?? null, b.invoiceRef ?? null, b.notes ?? null, g.user, Math.floor(Date.now() / 1000)],
+    );
+    return { ok: true };
+  });
+
+  return app;
+}

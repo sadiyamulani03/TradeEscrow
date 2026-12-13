@@ -1,0 +1,32 @@
+{
+  "name": "tradeescrow-dapp",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Non-custodial stablecoin trade escrow for cross-border exports (Polygon Amoy)",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "contracts:build": "cd contracts && forge build && cd .. && node scripts/export-artifacts.mjs",
+    "contracts:test": "cd contracts && forge test -vvv",
+    "contracts:coverage": "cd contracts && forge coverage --no-match-coverage \"(test|script)\"",
+    "deploy:amoy": "cd contracts && forge script script/Deploy.s.sol:Deploy --rpc-url $AMOY_RPC_URL --broadcast --chain-id 80002 && cd .. && node scripts/record-deployment.mjs 80002",
+    "dev:backend": "npm run dev -w backend",
+    "dev:frontend": "npm run dev -w frontend",
+    "test": "npm run test -w backend && npm run test -w frontend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "demo": "node --experimental-strip-types scripts/demo.ts",
+    "chain:local": "anvil",
+    "deploy:local": "cd contracts && DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 forge script script/Deploy.s.sol:Deploy --rpc-url http://127.0.0.1:8545 --broadcast --chain-id 31337 && cd .. && node scripts/record-deployment.mjs 31337",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "overrides": {
+    "ws": "^8.23.1",
+    "uuid": "^11.1.1"
+  }
+}

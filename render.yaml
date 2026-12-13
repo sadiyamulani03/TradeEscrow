@@ -1,0 +1,20 @@
+# Render blueprint for the API. The frontend goes on Vercel and MySQL on a MySQL host (see docs/DEPLOYMENT.md).
+# Render does not offer managed MySQL, so DATABASE_URL points at one you create elsewhere.
+services:
+  - type: web
+    name: tradeescrow-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    # The free plan sleeps when idle; the indexer simply catches up when it wakes. Use `starter` to stay awake.
+    plan: free
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: CHAIN_ID, value: "80002" }
+      - { key: DATABASE_URL, sync: false }     # mysql://user:password@host:3306/database
+      - { key: DATABASE_SSL, value: "true" }   # managed MySQL hosts require TLS
+      - { key: RPC_URL, sync: false }          # your Alchemy/Infura Amoy URL
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: SIWE_DOMAINS, sync: false }     # e.g. tradeescrow.vercel.app
+      - { key: CORS_ORIGINS, sync: false }     # e.g. https://tradeescrow.vercel.app
