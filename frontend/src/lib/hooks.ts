@@ -60,20 +60,6 @@ export function useTokenInfo() {
   };
 }
 
-import { getGoogleProfile, type GoogleProfile } from "./web3auth";
-
-/** Best-effort Google profile for the connected wallet, when it was created via Google sign-in. */
-export function useGoogleProfile(connectorId: string | undefined): GoogleProfile | null {
-  const [profile, setProfile] = useState<GoogleProfile | null>(null);
-  useEffect(() => {
-    let live = true;
-    if (connectorId !== "web3auth-google") { setProfile(null); return; }
-    void getGoogleProfile().then((p) => { if (live) setProfile(p); });
-    return () => { live = false; };
-  }, [connectorId]);
-  return profile;
-}
-
 export function useFeeBps(): number {
   const r = useReadContract({ address: ESCROW ?? zeroAddress, abi: escrowAbi, functionName: "feeBps", query: { enabled: DEPLOYED } });
   return r.data !== undefined ? Number(r.data) : 100;
