@@ -1,20 +1,86 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
+import { useConnect } from "wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PrivyProvider, usePrivy, useWallets, getEmbeddedConnectedWallet } from "@privy-io/react-auth";
 import { wagmiConfig } from "@/lib/wagmi";
+import { CHAIN } from "@/lib/chain";
+import { setPrivyEmbeddedWallet, clearPrivyEmbeddedWallet, privyEmbeddedConnector } from "@/lib/privy";
 import { ToastProvider } from "./Toast";
 import { SessionProvider } from "./Session";
 
+const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
+
+/**
+ * Bridges Privy authentication + embedded wallet into wagmi.
+ *
+ * Once Privy reports an authenticated user with a ready embedded Ethereum wallet,
+ * the wallet is registered with the wagmi connector and `useConnect` is called so
+ * the rest of the app (`useAccount`, `useTx`, ...) sees the embedded wallet as the
+ * connected account -- exactly like a MetaMask connection, but with no extension.
+ */
+function PrivyWalletBridge() {
+  const { ready: privyReady, authenticated } = usePrivy();
+  const { ready: walletsReady, wallets } = useWallets();
+  const { connect, isConnected, connector } = useConnect();
+
+  const connectedViaPrivy = isConnected && connector?.id === "privy-embedded";
+
+  useEffect(() => {
+    if (!privyReady || !authenticated || !walletsReady) return;
+    const embedded = getEmbeddedConnectedWallet(wallets);
+    if (!embedded) return;
+    setPrivyEmbeddedWallet({ getWallet: () => embedded });
+
+    if (!connectedViaPrivy) {
+      void connect({ connector: privyEmbeddedConnector }).catch((err: unknown) => {
+        // Swallow transient connect errors (e.g. user not yet fully provisioned);
+        // the wallet is still advertised to wagmi and will connect on retry.
+        console.warn("[TradeEscrow] Privy embedded wallet connect deferred:", (err as Error)?.message ?? err);
+      });
+    }
+  }, [privyReady, authenticated, walletsReady, wallets, connectedViaPrivy, connect]);
+
+  useEffect(() => {
+    return () => clearPrivyEmbeddedWallet();
+  }, []);
+
+  return null;
+}
+
 export function Providers({ children }: { children: ReactNode }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 2_000, retry: 1, refetchOnWindowFocus: true } } }));
+
+  const privyConfig = PRIVY_APP_ID
+    ? {
+        embeddedWallets: {
+          ethereum: { createOnLogin: "users-without-wallets" as const },
+        },
+        supportedChains: [CHAIN],
+        defaultChain: CHAIN,
+      }
+    : undefined;
+
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={qc}>
-        <ToastProvider>
-          <SessionProvider>{children}</SessionProvider>
-        </ToastProvider>
+        {PRIVY_APP_ID ? (
+          <PrivyProvider appId={PRIVY_APP_ID} config={privyConfig}>
+            <ToastProvider>
+              <SessionProvider>
+                <PrivyWalletBridge />
+                {children}
+              </SessionProvider>
+            </ToastProvider>
+          </PrivyProvider>
+        ) : (
+          <ToastProvider>
+            <SessionProvider>{children}</SessionProvider>
+          </ToastProvider>
+        )}
       </QueryClientProvider>
     </WagmiProvider>
   );
