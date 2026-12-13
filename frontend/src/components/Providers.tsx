@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
-import { useConnect } from "wagmi";
+import { useAccount, useConnect } from "wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PrivyProvider, usePrivy, useWallets, getEmbeddedConnectedWallet } from "@privy-io/react-auth";
 import { wagmiConfig } from "@/lib/wagmi";
@@ -25,7 +25,8 @@ const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 function PrivyWalletBridge() {
   const { ready: privyReady, authenticated } = usePrivy();
   const { ready: walletsReady, wallets } = useWallets();
-  const { connect, isConnected, connector } = useConnect();
+  const { connect } = useConnect();
+  const { isConnected, connector } = useAccount();
 
   const connectedViaPrivy = isConnected && connector?.id === "privy-embedded";
 
