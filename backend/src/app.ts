@@ -11,6 +11,8 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, type DealRow } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
+import { verifyIdentityToken } from "@privy-io/node";
+import { createRemoteJWKSet } from "jose";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
 
@@ -71,6 +73,12 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   });
 
   const dep = cfg.deployment;
+
+  // Privy JWKS is fetched once at startup when backend verification is configured.
+  let privyJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+  if (cfg.privyJwksUrl) {
+    privyJwks = createRemoteJWKSet(new URL(cfg.privyJwksUrl!));
+  }
 
   // ───────── helpers ─────────
   let decimalsCache: number | null = null;
@@ -235,6 +243,39 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.post("/api/auth/logout", async (_req, reply) => {
     reply.clearCookie(COOKIE, { path: "/" });
     return { ok: true };
+  });
+
+  // ───────── Privy embedded-wallet authentication ─────────
+  // Verifies a Privy identity token issued after Google / email login and binds
+  // the session to the user's verified embedded Ethereum wallet address. The
+  // wallet address is NEVER trusted from the frontend -- it comes from the
+  // Privy-verified identity token.
+  app.post("/api/auth/privy", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    if (!cfg.privyAppId || !privyJwks) {
+      return reply.code(501).send({ error: "Privy backend verification is not configured on the server." });
+    }
+    const body = z.object({ identityToken: z.string().min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid body" });
+    try {
+      const user = await verifyIdentityToken({
+        identity_token: body.data.identityToken,
+        app_id: cfg.privyAppId,
+        verification_key: privyJwks,
+      });
+      // The verified wallet address comes from the user's linked accounts -- it is
+      // never taken from the frontend.
+      const accounts = user.linked_accounts as Array<{ chain_type?: string; address?: string }>;
+      const address = accounts.find((a) => a.chain_type === "ethereum")?.address;
+      if (!address) return reply.code(400).send({ error: "Privy user has no linked Ethereum wallet." });
+      const token = app.jwt.sign({ sub: address.toLowerCase() });
+      reply.setCookie(COOKIE, token, {
+        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600,
+      });
+      return { address, userId: user.id };
+    } catch (err) {
+      req.log.error(err);
+      return reply.code(401).send({ error: "Invalid Privy identity token" });
+    }
   });
 
   // ───────── private deal notes (participants only) ─────────
