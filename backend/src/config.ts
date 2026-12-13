@@ -39,6 +39,10 @@ const EnvSchema = z.object({
   ESCROW_ADDRESS: address.optional(),
   TOKEN_ADDRESS: address.optional(),
   START_BLOCK: z.coerce.number().int().min(0).optional(),
+  // Privy embedded-wallet authentication (server-side only secrets).
+  // Set these in the Privy dashboard (Application → API keys / JWKS).
+  PRIVY_APP_ID: z.string().optional(),
+  PRIVY_JWKS_URL: z.string().url().optional(),
 });
 
 export interface Config {
@@ -59,6 +63,8 @@ export interface Config {
   reorgDepth: number;
   pollMs: number;
   authRateLimit: number;
+  privyAppId: string | null;
+  privyJwksUrl: string | null;
   deployment: Deployment;
 }
 
@@ -122,6 +128,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     reorgDepth: e.REORG_DEPTH,
     pollMs: e.POLL_MS,
     authRateLimit: e.AUTH_RATE_LIMIT,
+    privyAppId: e.PRIVY_APP_ID ?? null,
+    privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
     deployment,
   };
 }

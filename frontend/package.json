@@ -17,6 +17,7 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "@privy-io/react-auth": "2.25.0",
     "viem": "^2.58.0",
     "wagmi": "^3.7.0"
   },
