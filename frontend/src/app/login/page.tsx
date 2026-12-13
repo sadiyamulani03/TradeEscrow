@@ -84,7 +84,7 @@ export default function LoginPage() {
   }, [code, loginWithCode]);
 
   const connectedViaPrivy = isConnected && connector?.id === "privy-embedded";
-  const address = (connectedViaPrivy || acctConnected) ? (acctAddress as `0x${string}` | null) : null;
+  const address = connectedViaPrivy || acctConnected ? (acctAddress ?? null) : null;
 
   // Persistence: if the embedded wallet is already connected (e.g. after a
   // refresh), show the ready state immediately instead of the welcome flow.
