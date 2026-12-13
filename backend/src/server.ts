@@ -6,7 +6,7 @@ import { Indexer } from "./indexer.js";
 import { buildApp } from "./app.js";
 
 const cfg = loadConfig();
-const pool = createPool(cfg.databaseUrl, cfg.databaseSsl, cfg.databaseAllowPublicKeyRetrieval);
+const pool = createPool(cfg.databaseUrl, cfg.databaseSsl, cfg.databaseAllowPublicKeyRetrieval, cfg.databaseSslRejectUnauthorized);
 const client = createPublicClient({ chain: cfg.chain, transport: http(cfg.rpcUrl) });
 
 // The database may still be starting when this process boots (docker compose, managed hosts): retry.
