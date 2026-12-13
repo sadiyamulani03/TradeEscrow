@@ -29,8 +29,8 @@ export default function LoginPage() {
   const { ready: walletsReady, wallets } = useWallets();
   const { initOAuth } = useLoginWithOAuth();
   const { sendCode, loginWithCode } = useLoginWithEmail();
-  const { connect, isConnected, connector } = useConnect();
-  const { isConnected: acctConnected, address: acctAddress } = useAccount();
+  const { connect } = useConnect();
+  const { isConnected: acctConnected, address: acctAddress, connector } = useAccount();
   const { identityToken } = useIdentityToken();
   const [privySessionBound, setPrivySessionBound] = useState(false);
 
@@ -83,7 +83,7 @@ export default function LoginPage() {
     }
   }, [code, loginWithCode]);
 
-  const connectedViaPrivy = isConnected && connector?.id === "privy-embedded";
+  const connectedViaPrivy = acctConnected && connector?.id === "privy-embedded";
   const address = connectedViaPrivy || acctConnected ? (acctAddress ?? null) : null;
 
   // Persistence: if the embedded wallet is already connected (e.g. after a
