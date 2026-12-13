@@ -128,7 +128,7 @@ export class Driver {
 
 export function testConfig(c: Chain, overrides: Partial<Config> = {}): Config {
   return {
-    nodeEnv: "test", port: 0, host: "127.0.0.1", chain: foundry, rpcUrl: c.url, databaseUrl: "mysql://unused@localhost/unused", databaseSsl: false, databaseAllowPublicKeyRetrieval: false,
+    nodeEnv: "test", port: 0, host: "127.0.0.1", chain: foundry, rpcUrl: c.url, databaseUrl: "mysql://unused@localhost/unused", databaseSsl: false, databaseSslRejectUnauthorized: true, databaseAllowPublicKeyRetrieval: false,
     jwtSecret: "test-secret-test-secret-test-secret-123", corsOrigins: ["http://localhost:3000"],
     siweDomains: ["localhost:3000"], confirmations: 0, logChunk: 5, reorgDepth: 5, pollMs: 1000, authRateLimit: 10,
     deployment: { chainId: 31337, deployed: true, token: c.token, escrow: c.escrow, startBlock: c.startBlock, explorer: "" },
