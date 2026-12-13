@@ -27,6 +27,7 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().regex(/^mysql:\/\//, "must be a MySQL URL like mysql://user:password@host:3306/database"),
   DATABASE_SSL: z.enum(["true", "false"]).default("false"),
   DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL: z.enum(["true", "false"]).default("false"),
+  DATABASE_SSL_REJECT_UNAUTHORIZED: z.enum(["true", "false"]).default("true"),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   CORS_ORIGINS: z.string().default("http://localhost:3000"),
   SIWE_DOMAINS: z.string().default("localhost:3000"),
@@ -49,6 +50,7 @@ export interface Config {
   databaseUrl: string;
   databaseSsl: boolean;
   databaseAllowPublicKeyRetrieval: boolean;
+  databaseSslRejectUnauthorized: boolean;
   jwtSecret: string;
   corsOrigins: string[];
   siweDomains: string[];
@@ -111,6 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: e.DATABASE_URL,
     databaseSsl: e.DATABASE_SSL === "true",
     databaseAllowPublicKeyRetrieval: e.DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL === "true",
+    databaseSslRejectUnauthorized: e.DATABASE_SSL_REJECT_UNAUTHORIZED === "true",
     jwtSecret: e.JWT_SECRET,
     corsOrigins: e.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
     siweDomains: e.SIWE_DOMAINS.split(",").map((s) => s.trim()).filter(Boolean),
