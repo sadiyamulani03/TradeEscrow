@@ -14,6 +14,22 @@ import { SessionProvider } from "./Session";
 
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
+/** Detect a common misconfiguration where NEXT_PUBLIC_PRIVY_APP_ID is set to a
+ * base64-encoded JSON blob instead of a plain-text Privy App ID. Privy would
+ * throw during client initialization, crashing the whole page. Return false so
+ * the app falls back to running without embedded wallets. */
+function isMisconfiguredPrivyAppId(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const decoded = Buffer.from(value, "base64").toString("utf8");
+    return decoded.trim().startsWith("{") || decoded.trim().startsWith("[");
+  } catch {
+    return false;
+  }
+}
+
+const privyEnabled = PRIVY_APP_ID && !isMisconfiguredPrivyAppId(PRIVY_APP_ID);
+
 /**
  * Bridges Privy authentication + embedded wallet into wagmi.
  *
@@ -68,8 +84,8 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={qc}>
-        {PRIVY_APP_ID ? (
-          <PrivyProvider appId={PRIVY_APP_ID} config={privyConfig}>
+        {privyEnabled ? (
+          <PrivyProvider appId={PRIVY_APP_ID!} config={privyConfig}>
             <ToastProvider>
               <SessionProvider>
                 <PrivyWalletBridge />
