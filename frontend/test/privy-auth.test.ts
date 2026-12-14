@@ -147,7 +147,7 @@ describe("privy wagmi connector + viem account", () => {
     type: "ethereum" as const,
     getEthereumProvider: vi.fn().mockResolvedValue(provider),
   };
-  const makeConnector = () => privyEmbeddedConnector({ chain: { id: 80002 } as any } as any) as any;
+  const makeConnector = () => privyEmbeddedConnector({ chains: [{ id: 80002 }] as any } as any) as any;
 
   beforeEach(() => {
     vi.clearAllMocks();
