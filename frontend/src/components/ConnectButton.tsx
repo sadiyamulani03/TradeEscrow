@@ -2,26 +2,18 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useAccount, useConnect, useDisconnect } from "wagmi";
-import { usePrivy } from "@privy-io/react-auth";
 import { shortAddr } from "@/lib/format";
 import { explorerAddress } from "@/lib/chain";
 import { useSession } from "./Session";
 import { clearPrivyEmbeddedWallet } from "@/lib/privy";
-
-// Safely access the Privy context. `usePrivy` throws when rendered outside a
-// `PrivyProvider` (i.e. when Privy is not configured), so guard it.
-function usePrivyOrNull() {
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const privy = (() => { try { return usePrivy(); } catch { return null; } })();
-  return privy;
-}
+import { usePrivyCtx } from "./Providers";
 
 export function ConnectButton() {
   const { address, isConnected, connector } = useAccount();
   const { connectors, connect, isPending, error } = useConnect();
   const { disconnect } = useDisconnect();
   const { signOut } = useSession();
-  const privy = usePrivyOrNull();
+  const privyCtx = usePrivyCtx();
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -40,13 +32,10 @@ export function ConnectButton() {
   const handleDisconnect = useCallback(async () => {
     await signOut();
     disconnect();
-    // End the Privy session as well so the embedded wallet can't be reused without re-auth.
-    if (privy?.logout) {
-      try { await privy.logout(); } catch { /* best effort */ }
-    }
+    privyCtx?.logout();
     clearPrivyEmbeddedWallet();
     setOpen(false);
-  }, [signOut, disconnect, privy]);
+  }, [signOut, disconnect, privyCtx]);
 
   if (isConnected && address) {
     return (
