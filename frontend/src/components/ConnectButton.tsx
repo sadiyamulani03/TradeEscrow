@@ -19,16 +19,8 @@ export function ConnectButton() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   useEffect(() => setMounted(true), []);
 
-  if (!mounted) return <span className="btn btn-ink opacity-0" aria-hidden>Sign in</span>;
-
-  const wallets = connectors.filter((c, i, arr) => arr.findIndex((x) => x.name === c.name) === i);
-  // The Privy embedded wallet is connected via the dedicated login page, not
-  // through this wallet picker, so keep it out of the injected-wallet list.
-  const nonPrivy = wallets.filter((c) => c.id !== "privy-embedded");
-  const noInjected = typeof window !== "undefined" && !("ethereum" in window) && nonPrivy.every((c) => c.id === "injected");
-
-  const go = (c: (typeof connectors)[number]) => { setPendingId(c.id); connect({ connector: c }); setOpen(false); };
-
+  // All hooks must be called before any conditional return to avoid React
+  // Error #310 (Rules of Hooks violation).
   const handleDisconnect = useCallback(async () => {
     await signOut();
     disconnect();
@@ -36,6 +28,16 @@ export function ConnectButton() {
     clearPrivyEmbeddedWallet();
     setOpen(false);
   }, [signOut, disconnect, privyCtx]);
+
+  if (!mounted) return <span className="btn btn-ink opacity-0" aria-hidden>Sign in</span>;
+
+  const wallets = connectors.filter((c, i, arr) => arr.findIndex((x) => x.name === c.name) === i);
+  // The Privy embedded wallet is connected via the dedicated login page, not
+  // through this wallet picker, so keep it out of the injected-wallet list.
+  const nonPrivy = wallets.filter((c) => c.id !== "privy-embedded");
+  const noInjected = typeof window !== "undefined" && !("ethereum" in window) && nonPrivy.every((c) => c.id !== "injected");
+
+  const go = (c: (typeof connectors)[number]) => { setPendingId(c.id); connect({ connector: c }); setOpen(false); };
 
   if (isConnected && address) {
     return (
