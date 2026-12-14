@@ -2,7 +2,7 @@
 
 import { createConnector } from "wagmi";
 import { numberToHex } from "viem";
-import type { Chain } from "viem";
+import type { Address, Chain, EIP1193Provider } from "viem";
 import type { ConnectedWallet } from "@privy-io/react-auth";
 
 /**
@@ -49,8 +49,8 @@ export const privyEmbeddedConnector = createConnector((config) => ({
     if (!wallet || wallet.type !== "ethereum") {
       throw new Error("No Privy embedded Ethereum wallet available. Log in with Google or Email first.");
     }
-    const address = wallet.address as `0x${string}`;
-    const targetChainId = chainId ?? config.chain.id;
+    const address = wallet.address as Address;
+    const targetChainId = chainId ?? config.chains[0].id;
     return {
       accounts: [address],
       chainId: targetChainId,
@@ -64,7 +64,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
 
   async getAccounts() {
     const wallet = holder?.getWallet();
-    return wallet && wallet.type === "ethereum" ? [wallet.address as `0x${string}`] : [];
+    return wallet && wallet.type === "ethereum" ? [wallet.address as Address] : [];
   },
 
   async getProvider() {
@@ -76,19 +76,23 @@ export const privyEmbeddedConnector = createConnector((config) => ({
   },
 
   async getChainId() {
-    const provider = await this.getProvider();
+    const provider: EIP1193Provider = await this.getProvider();
     const hex = await provider.request({ method: "eth_chainId" });
     return Number(hex);
   },
 
   async switchChain({ chainId }: { chainId: number }) {
-    const provider = await this.getProvider();
+    const provider: EIP1193Provider = await this.getProvider();
     await provider.request({
       method: "wallet_switchEthereumChain",
       params: [{ chainId: numberToHex(chainId) }],
     });
     return { chainId };
   },
+
+  onAccountsChanged: () => {},
+  onChainChanged: () => {},
+  onDisconnect: () => {},
 
   async isAuthorized() {
     return !!holder?.getWallet();
@@ -104,5 +108,5 @@ export function requirePrivyEmbeddedWallet(): { address: `0x${string}` } {
   if (!wallet || wallet.type !== "ethereum") {
     throw new Error("No Privy embedded Ethereum wallet available yet. Keep the page open while the wallet is created.");
   }
-  return { address: wallet.address as `0x${string}` };
+  return { address: wallet.address as Address };
 }

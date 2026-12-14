@@ -25,7 +25,7 @@ const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 function PrivyWalletBridge() {
   const { ready: privyReady, authenticated } = usePrivy();
   const { ready: walletsReady, wallets } = useWallets();
-  const { connect } = useConnect();
+  const { connect, connectAsync } = useConnect();
   const { isConnected, connector } = useAccount();
 
   const connectedViaPrivy = isConnected && connector?.id === "privy-embedded";
@@ -37,7 +37,7 @@ function PrivyWalletBridge() {
     setPrivyEmbeddedWallet({ getWallet: () => embedded });
 
     if (!connectedViaPrivy) {
-      void connect({ connector: privyEmbeddedConnector }).catch((err: unknown) => {
+      connectAsync({ connector: privyEmbeddedConnector }).catch((err: unknown) => {
         // Swallow transient connect errors (e.g. user not yet fully provisioned);
         // the wallet is still advertised to wagmi and will connect on retry.
         console.warn("[TradeEscrow] Privy embedded wallet connect deferred:", (err as Error)?.message ?? err);
