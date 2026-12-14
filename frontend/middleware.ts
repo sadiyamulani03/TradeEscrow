@@ -10,7 +10,7 @@ export function middleware(request: NextRequest) {
   if (process.env.ENFORCE_AUTH_ROUTES !== "true") {
     return NextResponse.next();
   }
-  const { pathname } = request;
+  const pathname = request.nextUrl.pathname;
   if (!PROTECTED.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
     return NextResponse.next();
   }
