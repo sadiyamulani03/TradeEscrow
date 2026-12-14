@@ -41,7 +41,7 @@ const privyState = { authenticated: false, user: null as any, walletsReady: fals
 
 vi.mock("wagmi", () => ({
   createConnector: vi.fn((fn: any) => fn),
-  useConnect: vi.fn(() => ({ connect: mockConnect, isConnected: connState.connected, connector: connState.connected ? { id: "privy-embedded" } : null })),
+  useConnect: vi.fn(() => ({ connect: mockConnect, connectors: [], isConnected: connState.connected, connector: connState.connected ? { id: "privy-embedded" } : null })),
   useAccount: vi.fn(() => ({ address: connState.address, isConnected: connState.connected, connector: connState.connected ? { id: "privy-embedded" } : null })),
 }));
 
