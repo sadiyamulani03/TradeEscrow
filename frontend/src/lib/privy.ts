@@ -51,7 +51,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
     const address = wallet.address as Address;
     const targetChainId = chainId ?? config.chains[0].id;
     return {
-      accounts: [address] as const,
+      accounts: [address] as readonly Address[],
       chainId: targetChainId,
     };
   },
