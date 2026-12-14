@@ -14,7 +14,8 @@ const SUPPORTED: Record<number, Chain> = {
 function envOrFallback<T>(raw: string | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
-    const decoded = Buffer.from(raw, "base64").toString("utf8");
+    // atob is available in browsers; Buffer is available in Node.js (SSR).
+    const decoded = typeof atob === "function" ? atob(raw) : Buffer.from(raw, "base64").toString("utf8");
     if (decoded.trim().startsWith("{") || decoded.trim().startsWith("[")) {
       return fallback;
     }
