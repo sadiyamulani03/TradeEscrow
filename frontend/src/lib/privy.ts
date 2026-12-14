@@ -43,7 +43,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
   name: "Privy Embedded Wallet",
   type: "injected" as const,
 
-  async connect({ chainId }: { chainId?: number; isReconnecting?: boolean; withCapabilities?: any } | undefined = {}): Promise<{ accounts: readonly Address[]; chainId: number }> {
+  async connect({ chainId }: { chainId?: number } = {}): Promise<{ accounts: readonly Address[]; chainId: number }> {
     const wallet = holder?.getWallet();
     if (!wallet || wallet.type !== "ethereum") {
       throw new Error("No Privy embedded Ethereum wallet available. Log in with Google or Email first.");
@@ -104,7 +104,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
   async isAuthorized() {
     return !!holder?.getWallet();
   },
-}));
+}) as any);
 
 /**
  * Returns the Privy embedded wallet address if one is registered, throwing a
