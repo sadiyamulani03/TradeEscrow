@@ -9,7 +9,7 @@ const file = join(process.cwd(), "src", "deployments", `${chainId}.json`);
 const parsed = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string | boolean>) : null;
 const dep = parsed && parsed.deployed === true ? (parsed as Record<string, string>) : null; // placeholder files (deployed:false) are ignored
 
-const backend = process.env.BACKEND_URL ?? "http://localhost:4000";
+const backend = process.env.BACKEND_URL;
 
 const config: NextConfig = {
   reactStrictMode: true,
@@ -21,6 +21,7 @@ const config: NextConfig = {
   },
   // Same-origin proxy: the session cookie stays first-party (SameSite=Lax) and the backend URL is not exposed.
   async rewrites() {
+    if (!backend) return [];
     return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];
   },
   async headers() {
