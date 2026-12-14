@@ -8,6 +8,7 @@ import { privyEmbeddedConnector } from "@/lib/privy";
 import { shortAddr } from "@/lib/format";
 import { setPrivyEmbeddedWallet, clearPrivyEmbeddedWallet } from "@/lib/privy";
 import { api } from "@/lib/api";
+import { useSession } from "@/components/Session";
 
 type Step = "welcome" | "email" | "otp" | "creating" | "ready";
 
@@ -29,9 +30,10 @@ export default function LoginPage() {
   const { ready: walletsReady, wallets } = useWallets();
   const { initOAuth } = useLoginWithOAuth();
   const { sendCode, loginWithCode } = useLoginWithEmail();
-  const { connect } = useConnect();
+  const { connect: wagmiConnect, connectors: wagmiConnectors, isPending: wagmiPending } = useConnect();
   const { isConnected: acctConnected, address: acctAddress, connector } = useAccount();
   const { identityToken } = useIdentityToken();
+  const { signIn } = useSession();
   const [privySessionBound, setPrivySessionBound] = useState(false);
 
   const [step, setStep] = useState<Step>("welcome");
@@ -83,13 +85,38 @@ export default function LoginPage() {
     }
   }, [code, loginWithCode]);
 
-  const connectedViaPrivy = acctConnected && connector?.id === "privy-embedded";
-  const address = connectedViaPrivy || acctConnected ? (acctAddress ?? null) : null;
+  const injectedConnector = wagmiConnectors.find((c: { id: string }) => c.id === "injected");
+  const handleConnectExternal = useCallback(async () => {
+    setError(null);
+    if (!injectedConnector) {
+      setError("No injected wallet (e.g. MetaMask) found in this browser. Install MetaMask, then reload.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await wagmiConnect({ connector: injectedConnector });
+      try {
+        await signIn();
+      } catch {
+        // SIWE session is optional; wallet still works for read-only / public actions.
+      }
+      router.push("/dashboard");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Wallet connection failed. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }, [injectedConnector, wagmiConnect, signIn, router]);
 
-  // Persistence: if the embedded wallet is already connected (e.g. after a
-  // refresh), show the ready state immediately instead of the welcome flow.
+  const connectedViaPrivy = acctConnected && connector?.id === "privy-embedded";
+  const connectedViaExternal = acctConnected && !connectedViaPrivy;
+  const address = acctConnected ? (acctAddress ?? null) : null;
+
+  // Persistence: if already connected (via Privy embedded wallet or external
+  // wallet like MetaMask), show the ready state immediately instead of the
+  // welcome flow.
   useEffect(() => {
-    if (connectedViaPrivy) {
+    if (connectedViaPrivy || connectedViaExternal) {
       connectedRef.current = true;
       setStep("ready");
       return;
@@ -104,7 +131,7 @@ export default function LoginPage() {
     setPrivyEmbeddedWallet({ getWallet: () => embedded });
     void (async () => {
       try {
-        await connect({ connector: privyEmbeddedConnector });
+        await wagmiConnect({ connector: privyEmbeddedConnector });
         connectedRef.current = true;
         setStep("ready");
       } catch (e) {
@@ -112,14 +139,14 @@ export default function LoginPage() {
         setStep("welcome");
       }
     })();
-  }, [privyReady, authenticated, wallets, step, connect, connectedViaPrivy]);
+  }, [privyReady, authenticated, wallets, step, wagmiConnect, connectedViaPrivy, connectedViaExternal]);
 
   useEffect(() => {
-    if (connectedViaPrivy) connectedRef.current = true;
+    if (connectedViaPrivy || connectedViaExternal) connectedRef.current = true;
     return () => {
       if (!connectedRef.current) clearPrivyEmbeddedWallet();
     };
-  }, [connectedViaPrivy]);
+  }, [connectedViaPrivy, connectedViaExternal]);
 
   // Bind the Privy session to the backend session cookie so protected API
   // routes (e.g. private deal notes) see an authenticated session. The backend
@@ -153,6 +180,7 @@ export default function LoginPage() {
   const isGoogleBusy = busy && step === "welcome";
   const isEmailBusy = busy && step === "email";
   const isOtpBusy = busy && step === "otp";
+  const isExternalBusy = wagmiPending || busy;
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:py-20 fade-up">
@@ -161,7 +189,7 @@ export default function LoginPage() {
           <span className="text-steel font-semibold tracking-tight">TradeEscrow</span>
         </div>
         <h1 className="display text-3xl sm:text-4xl grad-text mb-2">Welcome back</h1>
-        <p className="mb-8 text-steel">Sign in with Google or email to get your embedded Ethereum wallet. No extension required.</p>
+        <p className="mb-8 text-steel">Sign in with Google or email to get your embedded Ethereum wallet, or connect your own wallet (MetaMask, etc.).</p>
 
         {address && step === "ready" && (
           <div className="space-y-3 mb-8">
@@ -173,7 +201,7 @@ export default function LoginPage() {
                   {busy ? "…" : "Copy address"}
                 </button>
               </div>
-              <p className="mt-2 text-xs text-steel">Auth: {authMethodLabel(user)} · {shortAddr(address)}</p>
+              <p className="mt-2 text-xs text-steel">Auth: {connectedViaExternal ? "External wallet (MetaMask, etc.)" : authMethodLabel(user)} · {shortAddr(address)}</p>
             </div>
             <button className="btn btn-primary w-full shimmer" onClick={goDashboard} disabled={busy}>
               {busy ? "Continuing…" : "Continue to dashboard"}
@@ -244,6 +272,24 @@ export default function LoginPage() {
                 Use a different email
               </button>
             </div>
+          </div>
+        )}
+
+        {step === "welcome" && (
+          <div className="mt-8 pt-6 border-t border-line">
+            <p className="text-xs text-steel text-center mb-3">Or connect your own wallet</p>
+            <button
+              className="btn btn-ghost w-full shimmer"
+              onClick={handleConnectExternal}
+              disabled={wagmiPending || busy}
+            >
+              {wagmiPending ? "Connecting…" : injectedConnector ? "Connect MetaMask / External Wallet" : "No wallet found"}
+            </button>
+            {!injectedConnector && (
+              <p className="text-xs text-steel text-center mt-2">
+                Install <a href="https://metamask.io/download/" target="_blank" rel="noreferrer" className="underline">MetaMask</a> to connect an external wallet.
+              </p>
+            )}
           </div>
         )}
 
