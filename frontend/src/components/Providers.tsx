@@ -94,12 +94,6 @@ function PrivyWalletBridge() {
 
 export function Providers({ children }: { children: ReactNode }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 2_000, retry: 1, refetchOnWindowFocus: true } } }));
-  /** Defer IndexedDB-backed Privy embedded-wallet storage to the client so
-   *  static generation / SSR never touches `indexedDB` (undefined in Node). */
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const privyConfig = PRIVY_APP_ID
     ? {
@@ -111,27 +105,43 @@ export function Providers({ children }: { children: ReactNode }) {
       }
     : undefined;
 
+  // PrivyProvider must always be mounted so every component calling a Privy hook
+  // (usePrivy, useWallets, useLoginWithOAuth, useLoginWithEmail, ...) renders
+  // inside a valid Privy context. Mounting it during SSR is intentional: it only
+  // provides the React context; the IndexedDB-backed embedded-wallet client is
+  // initialized lazily by Privy on the client, never during server rendering.
+  // WagmiProvider (ssr: true) stays SSR-compatible and wraps PrivyProvider.
+  if (!privyEnabled) {
+    // No configured Privy App ID: show a clear configuration error instead of
+    // rendering Privy hooks, which would throw at runtime.
+    return (
+      <WagmiProvider config={wagmiConfig}>
+        <QueryClientProvider client={qc}>
+          <div className="mx-auto max-w-md px-6 py-12 text-center text-steel">
+            <h2 className="text-lg font-medium">TradeEscrow is not configured</h2>
+            <p className="mt-2 text-sm">
+              Set <code>NEXT_PUBLIC_PRIVY_APP_ID</code> to enable Privy login
+              (Google / Email OTP) and embedded Ethereum wallets.
+            </p>
+          </div>
+        </QueryClientProvider>
+      </WagmiProvider>
+    );
+  }
+
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={qc}>
-        {privyEnabled && mounted ? (
-          <PrivyProvider appId={PRIVY_APP_ID!} config={privyConfig}>
-            <PrivyCtxProvider>
-              <ToastProvider>
-                <SessionProvider>
-                  <PrivyWalletBridge />
-                  {children}
-                </SessionProvider>
-              </ToastProvider>
-            </PrivyCtxProvider>
-          </PrivyProvider>
-        ) : (
-          <PrivyCtx.Provider value={null}>
+        <PrivyProvider appId={PRIVY_APP_ID!} config={privyConfig}>
+          <PrivyCtxProvider>
             <ToastProvider>
-              <SessionProvider>{children}</SessionProvider>
+              <SessionProvider>
+                <PrivyWalletBridge />
+                {children}
+              </SessionProvider>
             </ToastProvider>
-          </PrivyCtx.Provider>
-        )}
+          </PrivyCtxProvider>
+        </PrivyProvider>
       </QueryClientProvider>
     </WagmiProvider>
   );
