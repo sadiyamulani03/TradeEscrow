@@ -1,8 +1,7 @@
 "use client";
 
 import { createConnector } from "wagmi";
-import { numberToHex } from "viem";
-import type { Address, Chain, EIP1193Provider } from "viem";
+import { numberToHex, type Address } from "viem";
 import type { ConnectedWallet } from "@privy-io/react-auth";
 
 /**
@@ -52,7 +51,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
     const address = wallet.address as Address;
     const targetChainId = chainId ?? config.chains[0].id;
     return {
-      accounts: [address],
+      accounts: [address] as const,
       chainId: targetChainId,
     };
   },
@@ -76,18 +75,26 @@ export const privyEmbeddedConnector = createConnector((config) => ({
   },
 
   async getChainId() {
-    const provider: EIP1193Provider = await this.getProvider();
+    const wallet = holder?.getWallet();
+    if (!wallet || wallet.type !== "ethereum") {
+      throw new Error("No Privy embedded Ethereum wallet available.");
+    }
+    const provider = await wallet.getEthereumProvider();
     const hex = await provider.request({ method: "eth_chainId" });
     return Number(hex);
   },
 
   async switchChain({ chainId }: { chainId: number }) {
-    const provider: EIP1193Provider = await this.getProvider();
+    const wallet = holder?.getWallet();
+    if (!wallet || wallet.type !== "ethereum") {
+      throw new Error("No Privy embedded Ethereum wallet available.");
+    }
+    const provider = await wallet.getEthereumProvider();
     await provider.request({
       method: "wallet_switchEthereumChain",
       params: [{ chainId: numberToHex(chainId) }],
     });
-    return { chainId };
+    return config.chains[0];
   },
 
   onAccountsChanged: () => {},
