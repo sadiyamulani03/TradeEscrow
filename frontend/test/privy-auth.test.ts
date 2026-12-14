@@ -4,7 +4,7 @@ import React from "react";
 import LoginPage from "../src/app/login/page";
 import { authMethodLabel } from "../src/app/login/page";
 import { setPrivyEmbeddedWallet, clearPrivyEmbeddedWallet, getPrivyEmbeddedWallet, requirePrivyEmbeddedWallet } from "../src/lib/privy";
-import { usePrivy, useIdentityToken, useLoginWithOAuth, useLoginWithEmail, useWallets, getEmbeddedConnectedWallet, toViemAccount } from "@privy-io/react-auth";
+import { usePrivy, useIdentityToken, useLoginWithOAuth, useLoginWithEmail, useWallets, getEmbeddedConnectedWallet, toViemAccount, type ConnectedWallet } from "@privy-io/react-auth";
 import { useConnect, useAccount } from "wagmi";
 import { privyEmbeddedConnector } from "../src/lib/privy";
 
@@ -120,7 +120,7 @@ describe("Privy embedded wallet auth", () => {
 
 describe("privy connector holder", () => {
   it("setPrivyEmbeddedWallet / getPrivyEmbeddedWallet / clearPrivyEmbeddedWallet round-trip", () => {
-    const wallet = { address: "0x1111111111111111111111111111111111111111" as `0x${string}`, type: "ethereum" as const };
+    const wallet = { address: "0x1111111111111111111111111111111111111111" as `0x${string}`, type: "ethereum" as const } as unknown as ConnectedWallet;
     setPrivyEmbeddedWallet({ getWallet: () => wallet });
     expect(getPrivyEmbeddedWallet()?.address).toBe("0x1111111111111111111111111111111111111111");
     clearPrivyEmbeddedWallet();
@@ -133,7 +133,7 @@ describe("privy connector holder", () => {
   });
 
   it("requirePrivyEmbeddedWallet returns address when wallet present", () => {
-    const wallet = { address: "0x2222222222222222222222222222222222222222" as `0x${string}`, type: "ethereum" as const };
+    const wallet = { address: "0x2222222222222222222222222222222222222222" as `0x${string}`, type: "ethereum" as const } as unknown as ConnectedWallet;
     setPrivyEmbeddedWallet({ getWallet: () => wallet });
     expect(requirePrivyEmbeddedWallet().address).toBe("0x2222222222222222222222222222222222222222");
     clearPrivyEmbeddedWallet();
@@ -147,11 +147,11 @@ describe("privy wagmi connector + viem account", () => {
     type: "ethereum" as const,
     getEthereumProvider: vi.fn().mockResolvedValue(provider),
   };
-  const makeConnector = () => privyEmbeddedConnector({ chain: { id: 80002 } as any });
+  const makeConnector = () => privyEmbeddedConnector({ chain: { id: 80002 } as any } as any) as any;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    setPrivyEmbeddedWallet({ getWallet: () => embeddedWallet });
+    setPrivyEmbeddedWallet({ getWallet: () => embeddedWallet as unknown as ConnectedWallet });
     embeddedWallet.getEthereumProvider.mockResolvedValue(provider);
     provider.request.mockResolvedValue("0x1");
   });
