@@ -21,7 +21,8 @@ const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 function isMisconfiguredPrivyAppId(value: string | undefined): boolean {
   if (!value) return false;
   try {
-    const decoded = Buffer.from(value, "base64").toString("utf8");
+    // atob is available in browsers; Buffer is available in Node.js (SSR).
+    const decoded = typeof atob === "function" ? atob(value) : Buffer.from(value, "base64").toString("utf8");
     return decoded.trim().startsWith("{") || decoded.trim().startsWith("[");
   } catch {
     return false;
