@@ -1,7 +1,7 @@
 "use client";
 
 import { createConnector } from "wagmi";
-import { numberToHex, type Address } from "viem";
+import { numberToHex, type Address, type Chain } from "viem";
 import type { ConnectedWallet } from "@privy-io/react-auth";
 
 /**
@@ -43,7 +43,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
   name: "Privy Embedded Wallet",
   type: "injected" as const,
 
-  async connect({ chainId }: { chainId?: number } = {}) {
+  async connect({ chainId }: { chainId?: number } = {}): Promise<{ accounts: readonly Address[]; chainId: number }> {
     const wallet = holder?.getWallet();
     if (!wallet || wallet.type !== "ethereum") {
       throw new Error("No Privy embedded Ethereum wallet available. Log in with Google or Email first.");
@@ -84,7 +84,7 @@ export const privyEmbeddedConnector = createConnector((config) => ({
     return Number(hex);
   },
 
-  async switchChain({ chainId }: { chainId: number }) {
+  async switchChain({ chainId }: { chainId: number }): Promise<Chain> {
     const wallet = holder?.getWallet();
     if (!wallet || wallet.type !== "ethereum") {
       throw new Error("No Privy embedded Ethereum wallet available.");
