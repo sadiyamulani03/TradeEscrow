@@ -65,9 +65,13 @@ function PrivyWalletBridge() {
   const { isConnected, connector } = useAccount();
 
   const connectedViaPrivy = isConnected && connector?.id === "privy-embedded";
+  const connectedViaOther = isConnected && !connectedViaPrivy;
 
   useEffect(() => {
     if (!privyReady || !authenticated || !walletsReady) return;
+    // Don't auto-connect the Privy embedded wallet if the user already has an
+    // external wallet (MetaMask, etc.) connected -- that would replace it.
+    if (connectedViaOther) return;
     const embedded = getEmbeddedConnectedWallet(wallets);
     if (!embedded) return;
     setPrivyEmbeddedWallet({ getWallet: () => embedded });
@@ -79,7 +83,7 @@ function PrivyWalletBridge() {
         console.warn("[TradeEscrow] Privy embedded wallet connect deferred:", (err as Error)?.message ?? err);
       });
     }
-  }, [privyReady, authenticated, walletsReady, wallets, connectedViaPrivy, connect]);
+  }, [privyReady, authenticated, walletsReady, wallets, connectedViaPrivy, connectedViaOther, connect]);
 
   useEffect(() => {
     return () => clearPrivyEmbeddedWallet();
@@ -90,6 +94,12 @@ function PrivyWalletBridge() {
 
 export function Providers({ children }: { children: ReactNode }) {
   const [qc] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 2_000, retry: 1, refetchOnWindowFocus: true } } }));
+  /** Defer IndexedDB-backed Privy embedded-wallet storage to the client so
+   *  static generation / SSR never touches `indexedDB` (undefined in Node). */
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const privyConfig = PRIVY_APP_ID
     ? {
@@ -104,7 +114,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={qc}>
-        {privyEnabled ? (
+        {privyEnabled && mounted ? (
           <PrivyProvider appId={PRIVY_APP_ID!} config={privyConfig}>
             <PrivyCtxProvider>
               <ToastProvider>
