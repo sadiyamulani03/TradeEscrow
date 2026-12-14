@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
 import { useAccount, useConnect } from "wagmi";
@@ -30,6 +30,25 @@ function isMisconfiguredPrivyAppId(value: string | undefined): boolean {
 }
 
 const privyEnabled = PRIVY_APP_ID && !isMisconfiguredPrivyAppId(PRIVY_APP_ID);
+
+/** Context that provides a Privy logout function. Always available (null when
+ * Privy is not configured), so ConnectButton can use useContext without
+ * violating the Rules of Hooks. */
+interface PrivyCtxValue {
+  logout: () => void;
+}
+const PrivyCtx = createContext<PrivyCtxValue | null>(null);
+
+/** Always calls usePrivy() at the top level. Only rendered inside PrivyProvider
+ * when Privy is configured, so usePrivy never throws. Provides a logout
+ * function to consumers via context. */
+function PrivyCtxProvider({ children }: { children: ReactNode }) {
+  const privy = usePrivy();
+  const logout = useCallback(() => {
+    try { privy.logout(); } catch { /* best effort */ }
+  }, [privy]);
+  return <PrivyCtx.Provider value={{ logout }}>{children}</PrivyCtx.Provider>;
+}
 
 /**
  * Bridges Privy authentication + embedded wallet into wagmi.
@@ -87,19 +106,27 @@ export function Providers({ children }: { children: ReactNode }) {
       <QueryClientProvider client={qc}>
         {privyEnabled ? (
           <PrivyProvider appId={PRIVY_APP_ID!} config={privyConfig}>
-            <ToastProvider>
-              <SessionProvider>
-                <PrivyWalletBridge />
-                {children}
-              </SessionProvider>
-            </ToastProvider>
+            <PrivyCtxProvider>
+              <ToastProvider>
+                <SessionProvider>
+                  <PrivyWalletBridge />
+                  {children}
+                </SessionProvider>
+              </ToastProvider>
+            </PrivyCtxProvider>
           </PrivyProvider>
         ) : (
-          <ToastProvider>
-            <SessionProvider>{children}</SessionProvider>
-          </ToastProvider>
+          <PrivyCtx.Provider value={null}>
+            <ToastProvider>
+              <SessionProvider>{children}</SessionProvider>
+            </ToastProvider>
+          </PrivyCtx.Provider>
         )}
       </QueryClientProvider>
     </WagmiProvider>
   );
+}
+
+export function usePrivyCtx() {
+  return useContext(PrivyCtx);
 }
