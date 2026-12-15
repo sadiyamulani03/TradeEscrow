@@ -83,11 +83,11 @@ export class Indexer {
     let total = 0;
     const startedAt = from;
     while (from <= safe) {
-      const to = Math.min(from + this.opts.chunk - 1, safe);
-      const logs = await this.client.getLogs({ address: this.opts.escrow, fromBlock: BigInt(from), toBlock: BigInt(to) });
+      const initialTo = Math.min(from + this.opts.chunk - 1, safe);
+      const { logs, toBlock } = await this.fetchLogsWithRetry(from, initialTo);
       const parsed = parseEventLogs({ abi: escrowAbi as Abi, logs, strict: false });
 
-      const blockNums = [...new Set([...parsed.map((l) => Number(l.blockNumber)), to])];
+      const blockNums = [...new Set([...parsed.map((l) => Number(l.blockNumber)), toBlock])];
       const blocks = new Map<number, { time: number; hash: string }>();
       await Promise.all(
         blockNums.map(async (n) => {
@@ -125,15 +125,52 @@ export class Indexer {
           );
           if (res.affectedRows > 0) await applyEvent(c, ev);
         }
-        await kvSet(c, "last_block", String(to));
-        await kvSet(c, "last_hash", blocks.get(to)!.hash);
+        await kvSet(c, "last_block", String(toBlock));
+        await kvSet(c, "last_hash", blocks.get(toBlock)!.hash);
       });
-      this.last = to;
+      this.last = toBlock;
       total += events.length;
-      from = to + 1;
+      from = toBlock + 1;
     }
     this.lastError = null;
     return { from: startedAt, to: Math.max(startedAt - 1, Math.min(safe, this.head)), events: total };
+  }
+
+  /**
+   * Fetch logs with bounded exponential backoff retries (1s, 2s, 4s).
+   * Before every retry the block height is refreshed and toBlock is recalculated
+   * so the range never exceeds the responding node's safe head.
+   * Returns only on success; throws after all retries are exhausted so the
+   * outer polling handler records the error without advancing the cursor.
+   */
+  private async fetchLogsWithRetry(
+    from: number,
+    initialTo: number,
+  ): Promise<{ logs: Awaited<ReturnType<PublicClient["getLogs"]>>; toBlock: number }> {
+    const backoffMs = [1000, 2000, 4000];
+    let currentTo = initialTo;
+    let lastErr: unknown = null;
+
+    for (let attempt = 0; attempt <= backoffMs.length; attempt++) {
+      try {
+        const logs = await this.client.getLogs({ address: this.opts.escrow, fromBlock: BigInt(from), toBlock: BigInt(currentTo) });
+        return { logs, toBlock: currentTo };
+      } catch (err) {
+        lastErr = err;
+        if (attempt === backoffMs.length) break;
+
+        const headBig = await this.client.getBlockNumber({ cacheTime: 0 });
+        this.head = Number(headBig);
+        const safe = this.head - this.opts.confirmations;
+        if (safe < from) {
+          throw err;
+        }
+        currentTo = Math.min(from + this.opts.chunk - 1, safe, initialTo);
+
+        await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
+      }
+    }
+    throw lastErr;
   }
 
   start(intervalMs: number): void {

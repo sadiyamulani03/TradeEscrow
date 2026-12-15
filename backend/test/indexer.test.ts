@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
+import type { PublicClient } from "viem";
 import { Indexer } from "../src/indexer.js";
 import { buildApp } from "../src/app.js";
 import { Driver, startChain, testConfig, createTestDb, type Chain } from "./helpers.js";
@@ -133,5 +134,173 @@ describe("indexer + API against a real chain", () => {
     const r = await app.inject({ url: "/ready" });
     expect(r.statusCode).toBe(200);
     expect(r.json().ready).toBe(true);
+  });
+});
+
+/** A PublicClient wrapper that fails getLogs a configured number of times, with optional fixed block numbers. */
+function makeFlakyClient(
+  chain: Chain,
+  opts: { failGetLogs?: number; blockNumbers?: number[] } = {},
+) {
+  let failLeft = opts.failGetLogs ?? 0;
+  const blockNumbers = [...(opts.blockNumbers ?? [])];
+  let bnIndex = 0;
+  const allGetLogsCalls: Array<[bigint, bigint]> = [];
+  const successfulGetLogsCalls: Array<[bigint, bigint]> = [];
+
+  const client = {
+    getBlockNumber: async (args: unknown) => {
+      if (blockNumbers.length > 0) {
+        return blockNumbers[bnIndex++ % blockNumbers.length];
+      }
+      return chain.pub.getBlockNumber(args as never);
+    },
+    getBlock: async (args: unknown) => chain.pub.getBlock(args as never),
+    getLogs: async (args: unknown) => {
+      const a = args as { fromBlock: bigint; toBlock: bigint };
+      allGetLogsCalls.push([a.fromBlock, a.toBlock]);
+      if (failLeft-- > 0) {
+        throw new Error("header not found");
+      }
+      successfulGetLogsCalls.push([a.fromBlock, a.toBlock]);
+      return chain.pub.getLogs(args as never);
+    },
+  } as unknown as PublicClient;
+
+  return { client, allGetLogsCalls, successfulGetLogsCalls };
+}
+
+function newFlakyIndexer(
+  db: Awaited<ReturnType<typeof createTestDb>>["pool"],
+  chain: Chain,
+  client: PublicClient,
+) {
+  return new Indexer(db, client, {
+    escrow: chain.escrow,
+    startBlock: chain.startBlock,
+    confirmations: 0,
+    chunk: 5,
+    reorgDepth: 5,
+  });
+}
+
+describe("indexer RPC retry behavior", () => {
+  it("succeeds on first getLogs attempt (no retries needed)", async () => {
+    const { client } = makeFlakyClient(chain, { failGetLogs: 0 });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    const res = await rIdx.syncOnce();
+    expect(res.events).toBeGreaterThan(0);
+  });
+
+  it("retries after transient header not found and succeeds", async () => {
+    const { client } = makeFlakyClient(chain, { failGetLogs: 1 });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    const res = await rIdx.syncOnce();
+    expect(res.events).toBeGreaterThan(0);
+  });
+
+  it("throws when all retries are exhausted", async () => {
+    const { client } = makeFlakyClient(chain, { failGetLogs: 10 });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    await expect(rIdx.syncOnce()).rejects.toThrow("header not found");
+  });
+
+  it("stops safely when refreshed safe head is below fromBlock", async () => {
+    const head = Number(await chain.pub.getBlockNumber());
+    const { client } = makeFlakyClient(chain, {
+      failGetLogs: 1,
+      blockNumbers: [head, 0],
+    });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    // Should throw on the first retry without exhausting all backoffs
+    await expect(rIdx.syncOnce()).rejects.toThrow("header not found");
+  });
+
+  it("recalculates toBlock when head changes between attempts", async () => {
+    const head = Number(await chain.pub.getBlockNumber());
+    const { client, allGetLogsCalls } = makeFlakyClient(chain, {
+      failGetLogs: 1,
+      blockNumbers: [head, head + 50],
+    });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    await rIdx.syncOnce();
+    expect(allGetLogsCalls.length).toBeGreaterThan(1);
+  });
+
+  it("does not advance cursor after a failed chunk", async () => {
+    const { client } = makeFlakyClient(chain, { failGetLogs: 10 });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const before = await rIdx.lastBlock();
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    await expect(rIdx.syncOnce()).rejects.toThrow();
+
+    const after = await rIdx.lastBlock();
+    expect(after).toBe(before);
+  });
+
+  it("persists only the reduced toBlock when retry shrinks the range (no skipped blocks)", async () => {
+    const head = Number(await chain.pub.getBlockNumber());
+    const { client, allGetLogsCalls, successfulGetLogsCalls } = makeFlakyClient(chain, {
+      failGetLogs: 1,
+      blockNumbers: [head, 2],
+    });
+    const rIdx = newFlakyIndexer(tdb.pool, chain, client);
+
+    const id = await d.open(1_000_00n);
+    await d.fund(id);
+
+    await rIdx.syncOnce();
+
+    // First attempt requested the initial chunk range starting from the cursor,
+    // bounded by head. The retry then requests a reduced range.
+    const firstCall = allGetLogsCalls[0]!;
+    expect(BigInt(firstCall[0])).toBeGreaterThanOrEqual(0n);
+    expect(BigInt(firstCall[1])).toBeLessThanOrEqual(BigInt(head));
+
+    // Retry refreshed head to 2 and requested a reduced range starting at the cursor.
+    expect(allGetLogsCalls.some(([f, t]) => t === 2n)).toBe(true);
+
+    // Successful ranges must be contiguous with no gaps.
+    const successfulRanges = successfulGetLogsCalls.map(([f, t]) => ({ from: Number(f), to: Number(t) }));
+    successfulRanges.sort((a, b) => a.from - b.from);
+    for (let i = 1; i < successfulRanges.length; i++) {
+      const prev = successfulRanges[i - 1]!;
+      const curr = successfulRanges[i]!;
+      expect(curr.from).toBe(prev.to + 1);
+    }
+
+    // No successful toBlock may exceed head.
+    for (const r of successfulRanges) {
+      expect(r.to).toBeLessThanOrEqual(head);
+    }
+
+    // Final cursor must equal the last successfully processed block, not the original requested range.
+    const finalCursor = await rIdx.lastBlock();
+    const maxSuccessfulTo = Math.max(...successfulRanges.map((r) => r.to));
+    expect(finalCursor).toBe(maxSuccessfulTo);
   });
 });
