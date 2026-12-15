@@ -2,9 +2,13 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const url = BACKEND_URL ? `${BACKEND_URL}${path}` : path;
+  const res = await fetch(url, {
     ...init,
+    credentials: "include",
     headers: { ...(init?.body ? { "content-type": "application/json" } : {}), ...init?.headers },
   });
   const text = await res.text();
