@@ -151,21 +151,66 @@ export class Indexer {
     let currentTo = initialTo;
     let lastErr: unknown = null;
 
+    const sanitizeError = (err: unknown): unknown => {
+      if (err instanceof Error) return { name: err.name, message: err.message };
+      return String(err);
+    };
+
     for (let attempt = 0; attempt <= backoffMs.length; attempt++) {
+      const attemptNum = attempt + 1;
       try {
+        this.log.info(
+          { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", result: "attempting" },
+          "indexer getLogs attempt",
+        );
         const logs = await this.client.getLogs({ address: this.opts.escrow, fromBlock: BigInt(from), toBlock: BigInt(currentTo) });
+        this.log.info(
+          { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", result: "success" },
+          "indexer getLogs success",
+        );
         return { logs, toBlock: currentTo };
       } catch (err) {
         lastErr = err;
-        if (attempt === backoffMs.length) break;
+        const safeErr = sanitizeError(err);
+        this.log.info(
+          { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", result: "error", error: safeErr },
+          "indexer getLogs attempt failed",
+        );
+        if (attempt === backoffMs.length) {
+          this.log.info(
+            { attempt: "exhausted", fromBlock: from, toBlock: initialTo, phase: "getLogs", error: safeErr },
+            "indexer getLogs retries exhausted",
+          );
+          break;
+        }
 
-        const headBig = await this.client.getBlockNumber({ cacheTime: 0 });
-        this.head = Number(headBig);
-        const safe = this.head - this.opts.confirmations;
-        if (safe < from) {
+        let refreshedHead: number | null = null;
+        let safe: number | null = null;
+        try {
+          const headBig = await this.client.getBlockNumber({ cacheTime: 0 });
+          refreshedHead = Number(headBig);
+          this.head = refreshedHead;
+          safe = refreshedHead - this.opts.confirmations;
+          this.log.info(
+            { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getBlockNumber", refreshedHead, safe, result: "success" },
+            "indexer getBlockNumber refresh success",
+          );
+        } catch (headErr) {
+          this.log.info(
+            { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getBlockNumber", result: "error", error: sanitizeError(headErr) },
+            "indexer getBlockNumber refresh failed",
+          );
           throw err;
         }
-        currentTo = Math.min(from + this.opts.chunk - 1, safe, initialTo);
+
+        if (safe !== null && safe < from) {
+          this.log.info(
+            { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", refreshedHead, safe, result: "skipped", reason: "safeHeadBelowFromBlock" },
+            "indexer getLogs range skipped",
+          );
+          throw err;
+        }
+        currentTo = Math.min(from + this.opts.chunk - 1, safe ?? initialTo, initialTo);
 
         await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
       }
