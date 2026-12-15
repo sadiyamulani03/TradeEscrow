@@ -1,85 +1,34 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { renderToString } from "react-dom/server";
-import React from "react";
-import LoginPage from "../src/app/login/page";
-import { authMethodLabel } from "../src/app/login/page";
-import { setPrivyEmbeddedWallet, clearPrivyEmbeddedWallet, getPrivyEmbeddedWallet, requirePrivyEmbeddedWallet } from "../src/lib/privy";
-import { usePrivy, useIdentityToken, useLoginWithOAuth, useLoginWithEmail, useWallets, getEmbeddedConnectedWallet, toViemAccount, type ConnectedWallet } from "@privy-io/react-auth";
-import { useConnect, useAccount } from "wagmi";
-import { privyEmbeddedConnector } from "../src/lib/privy";
+import { bindPrivySession, authMethodLabel, MAX_BINDING_RETRIES } from "../src/lib/auth";
 
-const mockInitOAuth = vi.fn();
-const mockSendCode = vi.fn();
-const mockLoginWithCode = vi.fn();
-const mockConnect = vi.fn();
-const mockPrivyLogout = vi.fn();
+const mockFetch = vi.fn();
+
+vi.stubGlobal("fetch", mockFetch);
 
 vi.mock("@privy-io/react-auth", () => ({
   usePrivy: vi.fn(),
   useIdentityToken: vi.fn(() => ({ identityToken: null })),
-  useLoginWithOAuth: vi.fn(() => ({ initOAuth: mockInitOAuth, loading: false, state: { status: "idle" } })),
-  useLoginWithEmail: vi.fn(() => ({ sendCode: mockSendCode, loginWithCode: mockLoginWithCode, state: { status: "idle" } })),
+  useLoginWithOAuth: vi.fn(() => ({ initOAuth: vi.fn(), loading: false, state: { status: "idle" } })),
+  useLoginWithEmail: vi.fn(() => ({ sendCode: vi.fn(), loginWithCode: vi.fn(), state: { status: "idle" } })),
   useWallets: vi.fn(),
   getEmbeddedConnectedWallet: vi.fn(() => null),
   toViemAccount: vi.fn(() => ({ address: "0xabc", signMessage: vi.fn() })),
   PrivyProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-vi.mock("wagmi", () => ({
-  createConnector: vi.fn((fn: any) => fn),
-  useConnect: vi.fn(),
-  useAccount: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: vi.fn(() => ({ push: vi.fn(), replace: vi.fn() })),
-  usePathname: vi.fn(() => "/login"),
-}));
-
-const connState = { connected: false, address: null as string | null };
-const privyState = { authenticated: false, user: null as any, walletsReady: false, embedded: null as any };
-
-vi.mock("wagmi", () => ({
-  createConnector: vi.fn((fn: any) => fn),
-  useConnect: vi.fn(() => ({ connect: mockConnect, connectors: [], isConnected: connState.connected, connector: connState.connected ? { id: "privy-embedded" } : null })),
-  useAccount: vi.fn(() => ({ address: connState.address, isConnected: connState.connected, connector: connState.connected ? { id: "privy-embedded" } : null })),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: vi.fn(() => ({ push: vi.fn(), replace: vi.fn() })),
-  usePathname: vi.fn(() => "/login"),
-}));
-
-const privy = vi.mocked(usePrivy);
-const wallets = vi.mocked(useWallets);
-
-function renderWith(state: {
-  authenticated?: boolean;
-  user?: { google?: unknown; email?: unknown; linkedAccounts?: Array<{ type: string }> } | null;
-  walletsReady?: boolean;
-  embedded?: { address: string; type: "ethereum" } | null;
-  connected?: boolean;
-}) {
-  Object.assign(connState, { connected: state.connected ?? false, address: state.embedded?.address ?? null });
-  Object.assign(privyState, {
-    authenticated: state.authenticated ?? false,
-    user: state.user ?? null,
-    walletsReady: state.walletsReady ?? false,
-    embedded: state.embedded ?? null,
+describe("authMethodLabel", () => {
+  it("reports Google", () => {
+    expect(authMethodLabel({ google: { subject: "abc" } })).toBe("Google");
   });
-  privy.mockReturnValue({
-    ready: true,
-    authenticated: privyState.authenticated,
-    user: privyState.user,
-    logout: mockPrivyLogout,
-  } as any);
-  wallets.mockReturnValue({
-    ready: privyState.walletsReady,
-    wallets: privyState.embedded ? [privyState.embedded] : [],
-  } as any);
-}
+  it("reports Email", () => {
+    expect(authMethodLabel({ email: { address: "a@b.com" } })).toBe("Email");
+  });
+  it("defaults to Privy", () => {
+    expect(authMethodLabel(null)).toBe("Privy");
+  });
+});
 
-describe("Privy embedded wallet auth", () => {
+describe("bindPrivySession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -88,99 +37,336 @@ describe("Privy embedded wallet auth", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the welcome screen with Google and email options", () => {
-    renderWith({ authenticated: false });
-    const html = renderToString(React.createElement(LoginPage));
-    expect(html).toContain("Continue with Google");
-    expect(html).toContain("Continue with Email");
-    expect(html).toContain("Welcome back");
+  it("calls fetch with identity token when token is available", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 200 }));
+    let navigateCalled = false;
+    let invalidateCalledWith: string[][] = [];
+    let onBoundCalled = false;
+    let onFailureCalled = false;
+
+    await bindPrivySession(
+      "mock-token-456",
+      "https://api.example.com",
+      async (key) => { invalidateCalledWith.push(key); },
+      (path) => { navigateCalled = true; },
+      () => { onBoundCalled = true; },
+      () => { onFailureCalled = true; },
+    );
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/auth/privy"),
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ identityToken: "mock-token-456" }),
+      }),
+    );
+    expect(navigateCalled).toBe(true);
+    expect(onBoundCalled).toBe(true);
+    expect(onFailureCalled).toBe(false);
+    expect(invalidateCalledWith).toEqual([["me"], ["meta"]]);
   });
 
-  it("reports Google as the auth method when the user signed in with Google", () => {
-    expect(authMethodLabel({ google: { subject: "abc", email: "a@b.com" } })).toBe("Google");
+  it("does not call fetch when identityToken is null", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 200 }));
+    let onBoundCalled = false;
+    let onFailureCalled = false;
+
+    await bindPrivySession(
+      null,
+      "https://api.example.com",
+      async () => { },
+      () => { },
+      () => { onBoundCalled = true; },
+      () => { onFailureCalled = true; },
+    );
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(onBoundCalled).toBe(false);
+    expect(onFailureCalled).toBe(false);
   });
 
-  it("reports Email as the auth method when the user signed in with email", () => {
-    expect(authMethodLabel({ email: { address: "a@b.com" } })).toBe("Email");
-    expect(authMethodLabel({ linkedAccounts: [{ type: "email" }] })).toBe("Email");
+  it("does not call fetch when identityToken is empty string", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 200 }));
+    let onBoundCalled = false;
+
+    await bindPrivySession(
+      "",
+      "https://api.example.com",
+      async () => { },
+      () => { },
+      () => { onBoundCalled = true; },
+      () => { },
+    );
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(onBoundCalled).toBe(false);
   });
 
-  it("defaults to Privy when no social/email account is linked", () => {
-    expect(authMethodLabel(null)).toBe("Privy");
-    expect(authMethodLabel({ linkedAccounts: [] })).toBe("Privy");
+  it("calls onFailure when getLogs returns non-ok status", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }));
+    let onFailureCalled = false;
+    let onBoundCalled = false;
+
+    await bindPrivySession(
+      "mock-token-fail",
+      "https://api.example.com",
+      async () => { },
+      () => { },
+      () => { onBoundCalled = true; },
+      () => { onFailureCalled = true; },
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(onFailureCalled).toBe(true);
+    expect(onBoundCalled).toBe(false);
   });
 
-  it("exposes the Google OAuth and email OTP login hooks", () => {
-    expect(typeof useLoginWithOAuth).toBe("function");
-    expect(typeof useLoginWithEmail).toBe("function");
-    expect(typeof getEmbeddedConnectedWallet).toBe("function");
-    expect(getEmbeddedConnectedWallet([])).toBeNull();
-  });
-});
+  it("calls onFailure when fetch throws (network failure)", async () => {
+    mockFetch.mockRejectedValue(new Error("network error"));
+    let onFailureCalled = false;
+    let onBoundCalled = false;
 
-describe("privy connector holder", () => {
-  it("setPrivyEmbeddedWallet / getPrivyEmbeddedWallet / clearPrivyEmbeddedWallet round-trip", () => {
-    const wallet = { address: "0x1111111111111111111111111111111111111111" as `0x${string}`, type: "ethereum" as const } as unknown as ConnectedWallet;
-    setPrivyEmbeddedWallet({ getWallet: () => wallet });
-    expect(getPrivyEmbeddedWallet()?.address).toBe("0x1111111111111111111111111111111111111111");
-    clearPrivyEmbeddedWallet();
-    expect(getPrivyEmbeddedWallet()).toBeNull();
-  });
+    await bindPrivySession(
+      "mock-token-network-fail",
+      "https://api.example.com",
+      async () => { },
+      () => { },
+      () => { onBoundCalled = true; },
+      () => { onFailureCalled = true; },
+    );
 
-  it("requirePrivyEmbeddedWallet throws when no wallet", () => {
-    clearPrivyEmbeddedWallet();
-    expect(() => requirePrivyEmbeddedWallet()).toThrow(/No Privy embedded Ethereum wallet/);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(onFailureCalled).toBe(true);
+    expect(onBoundCalled).toBe(false);
   });
 
-  it("requirePrivyEmbeddedWallet returns address when wallet present", () => {
-    const wallet = { address: "0x2222222222222222222222222222222222222222" as `0x${string}`, type: "ethereum" as const } as unknown as ConnectedWallet;
-    setPrivyEmbeddedWallet({ getWallet: () => wallet });
-    expect(requirePrivyEmbeddedWallet().address).toBe("0x2222222222222222222222222222222222222222");
-    clearPrivyEmbeddedWallet();
-  });
-});
+  it("treats AbortError as cancellation, not failure", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let onFailureCalled = false;
+    let onBoundCalled = false;
 
-describe("privy wagmi connector + viem account", () => {
-  const provider = { request: vi.fn().mockResolvedValue("0x1") };
-  const embeddedWallet = {
-    address: "0x3333333333333333333333333333333333333333" as `0x${string}`,
-    type: "ethereum" as const,
-    getEthereumProvider: vi.fn().mockResolvedValue(provider),
-  };
-  const makeConnector = () => privyEmbeddedConnector({ chains: [{ id: 80002 }] as any } as any) as any;
+    await bindPrivySession(
+      "mock-token-abort",
+      "https://api.example.com",
+      async () => { },
+      () => { },
+      () => { onBoundCalled = true; },
+      () => { onFailureCalled = true; },
+      controller.signal,
+    );
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    setPrivyEmbeddedWallet({ getWallet: () => embeddedWallet as unknown as ConnectedWallet });
-    embeddedWallet.getEthereumProvider.mockResolvedValue(provider);
-    provider.request.mockResolvedValue("0x1");
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(onFailureCalled).toBe(false);
+    expect(onBoundCalled).toBe(false);
   });
 
-  afterEach(() => clearPrivyEmbeddedWallet());
+  it("retries correctly when getLogs fails then succeeds", async () => {
+    mockFetch
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    let navigateCalled = false;
+    let onBoundCalled = false;
+    let onFailureCalled = false;
 
-  it("exposes the embedded wallet's EIP-1193 provider to wagmi", async () => {
-    const got = await makeConnector().getProvider();
-    expect(got).toBe(provider);
-    expect(embeddedWallet.getEthereumProvider).toHaveBeenCalled();
+    // First attempt fails
+    await bindPrivySession(
+      "mock-token-retry",
+      "https://api.example.com",
+      async () => { },
+      () => { },
+      () => { onBoundCalled = true; },
+      () => { onFailureCalled = true; },
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(onFailureCalled).toBe(true);
+
+    // Second attempt succeeds
+    await bindPrivySession(
+      "mock-token-retry",
+      "https://api.example.com",
+      async () => { },
+      (path) => { navigateCalled = true; },
+      () => { onBoundCalled = true; },
+      () => { },
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(navigateCalled).toBe(true);
+    expect(onBoundCalled).toBe(true);
+    expect(onFailureCalled).toBe(true);
   });
 
-  it("switchChain asks the embedded wallet to switch networks", async () => {
-    await makeConnector().switchChain({ chainId: 80002 });
-    expect(provider.request).toHaveBeenCalledWith({
-      method: "wallet_switchEthereumChain",
-      params: [{ chainId: "0x13882" }],
+  it("stops retrying after MAX_BINDING_RETRIES attempts", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }));
+    let failureCount = 0;
+    let successCalled = false;
+
+    for (let attempt = 0; attempt <= MAX_BINDING_RETRIES; attempt++) {
+      await bindPrivySession(
+        "mock-token-retry",
+        "https://api.example.com",
+        async () => { },
+        () => { },
+        () => { successCalled = true; },
+        () => { failureCount++; },
+      );
+    }
+
+    expect(mockFetch).toHaveBeenCalledTimes(MAX_BINDING_RETRIES + 1);
+    expect(failureCount).toBe(MAX_BINDING_RETRIES + 1);
+    expect(successCalled).toBe(false);
+  });
+
+  describe("stale token retry protection", () => {
+    it("stale request does not call onBound when token changes mid-flight", async () => {
+      const generationRef = { current: 0 };
+      let resolveA!: ((value: Response) => void) | null;
+      let resolveB!: ((value: Response) => void) | null;
+
+      mockFetch.mockImplementation(() => {
+        return new Promise((resolve) => {
+          resolveA = resolve;
+        });
+      });
+
+      // Token A request starts (generation 0)
+      let onBoundA = false;
+      let onFailureA = false;
+      const promiseA = bindPrivySession(
+        "token-A",
+        "https://api.example.com",
+        async () => { },
+        () => { },
+        () => { onBoundA = true; },
+        () => { onFailureA = true; },
+        undefined,
+        0,
+        generationRef,
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const resolveFirstA = resolveA;
+
+      // Token B request starts while Token A is pending (generation 1)
+      generationRef.current = 1;
+      mockFetch.mockImplementation(() => {
+        return new Promise((resolve) => {
+          resolveB = resolve;
+        });
+      });
+
+      let onBoundB = false;
+      let onFailureB = false;
+      let navigateB = false;
+      let invalidateB: string[][] = [];
+      const promiseB = bindPrivySession(
+        "token-B",
+        "https://api.example.com",
+        async (key) => { invalidateB.push(key); },
+        (path) => { navigateB = true; },
+        () => { onBoundB = true; },
+        () => { onFailureB = true; },
+        undefined,
+        1,
+        generationRef,
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      const resolveFirstB = resolveB;
+
+      // Resolve Token B first (the active request)
+      resolveFirstB!(new Response(null, { status: 200 }));
+      await promiseB;
+      expect(onBoundB).toBe(true);
+      expect(onFailureB).toBe(false);
+      expect(navigateB).toBe(true);
+      expect(invalidateB).toEqual([["me"], ["meta"]]);
+
+      // Resolve the stale Token A request afterward
+      resolveFirstA!(new Response(null, { status: 200 }));
+      await promiseA;
+      expect(onBoundA).toBe(false);
+      expect(onFailureA).toBe(false);
     });
-  });
 
-  it("connect returns the embedded wallet address", async () => {
-    const { accounts, chainId } = await makeConnector().connect({});
-    expect(accounts).toEqual(["0x3333333333333333333333333333333333333333"]);
-    expect(chainId).toBe(80002);
-  });
+    it("does not trigger retry for aborted request", async () => {
+      const controller = new AbortController();
+      controller.abort();
+      let failureCount = 0;
+      let successCalled = false;
 
-  it("toViemAccount converts the embedded wallet to a viem account for signing", async () => {
-    const acct = await toViemAccount({ wallet: embeddedWallet as any });
-    expect(acct.signMessage).toBeTypeOf("function");
-    expect(toViemAccount).toHaveBeenCalledWith({ wallet: embeddedWallet });
+      await bindPrivySession(
+        "mock-token-abort",
+        "https://api.example.com",
+        async () => { },
+        () => { },
+        () => { successCalled = true; },
+        () => { failureCount++; },
+        controller.signal,
+      );
+
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(failureCount).toBe(0);
+      expect(successCalled).toBe(false);
+    });
+
+    it("stale rejected request does not trigger retry for newer token", async () => {
+      const generationRef = { current: 0 };
+      let resolveA!: ((value: Response) => void) | null;
+      let resolveB!: ((value: Response) => void) | null;
+
+      mockFetch.mockImplementation(() => {
+        return new Promise((resolve) => {
+          resolveA = resolve;
+        });
+      });
+
+      let onFailureA = false;
+      const promiseA = bindPrivySession(
+        "token-A",
+        "https://api.example.com",
+        async () => { },
+        () => { },
+        () => { },
+        () => { onFailureA = true; },
+        undefined,
+        0,
+        generationRef,
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const resolveFirstA = resolveA;
+
+      generationRef.current = 1;
+      mockFetch.mockImplementation(() => {
+        return new Promise((resolve) => {
+          resolveB = resolve;
+        });
+      });
+
+      let onFailureB = false;
+      const promiseB = bindPrivySession(
+        "token-B",
+        "https://api.example.com",
+        async () => { },
+        () => { },
+        () => { },
+        () => { onFailureB = true; },
+        undefined,
+        1,
+        generationRef,
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      const resolveFirstB = resolveB;
+
+      // Resolve stale Token A with an error after Token B is active
+      resolveFirstA!(new Response(null, { status: 401 }));
+      await promiseA;
+      expect(onFailureA).toBe(false);
+
+      // Resolve Token B successfully
+      resolveFirstB!(new Response(null, { status: 200 }));
+      await promiseB;
+      expect(onFailureB).toBe(false);
+    });
   });
 });

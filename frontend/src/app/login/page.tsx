@@ -9,23 +9,16 @@ import { shortAddr } from "@/lib/format";
 import { setPrivyEmbeddedWallet, clearPrivyEmbeddedWallet } from "@/lib/privy";
 import { api } from "@/lib/api";
 import { useSession } from "@/components/Session";
+import { useQueryClient } from "@tanstack/react-query";
+import { bindPrivySession, authMethodLabel, MAX_BINDING_RETRIES } from "@/lib/auth";
 
 type Step = "welcome" | "email" | "otp" | "creating" | "ready";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function authMethodLabel(user: { email?: unknown; google?: unknown; linkedAccounts?: Array<{ type: string }> } | null): string {
-  if (!user) return "Privy";
-  if (user.google) return "Google";
-  if (user.email) return "Email";
-  const linked = user.linkedAccounts ?? [];
-  if (linked.find((a) => a.type === "google")) return "Google";
-  if (linked.find((a) => a.type === "email")) return "Email";
-  return "Privy";
-}
-
 export default function LoginPage() {
   const router = useRouter();
+  const qc = useQueryClient();
   const { ready: privyReady, authenticated, user } = usePrivy();
   const { ready: walletsReady, wallets } = useWallets();
   const { initOAuth } = useLoginWithOAuth();
@@ -35,6 +28,10 @@ export default function LoginPage() {
   const { identityToken } = useIdentityToken();
   const { signIn } = useSession();
   const [privySessionBound, setPrivySessionBound] = useState(false);
+  const [bindingRetryKey, setBindingRetryKey] = useState(0);
+  const [bindingRequestId, setBindingRequestId] = useState(0);
+  const bindingRef = useRef<{ active: boolean; controller?: AbortController; requestId?: number }>({ active: false, controller: undefined, requestId: undefined });
+  const requestGenerationRef = useRef(0);
 
   const [step, setStep] = useState<Step>("welcome");
   const [email, setEmail] = useState("");
@@ -161,32 +158,74 @@ export default function LoginPage() {
     };
   }, [connectedViaPrivy, connectedViaExternal]);
 
+  // Reset binding state whenever the identity token changes or becomes
+  // unavailable, so a new token can trigger a fresh binding attempt.
+  // Any in-flight request from a previous token is aborted so it cannot
+  // mutate state for the new token.
+  useEffect(() => {
+    setPrivySessionBound(false);
+    bindingRef.current.active = false;
+    bindingRef.current.controller?.abort();
+    bindingRef.current.controller = undefined;
+    setBindingRequestId((id) => id + 1);
+    requestGenerationRef.current += 1;
+  }, [identityToken]);
+
   // Bind the Privy session to the backend session cookie so protected API
   // routes (e.g. private deal notes) see an authenticated session. The backend
   // verifies the Privy identity token and only mints a cookie for the verified
   // wallet address -- it never trusts an address supplied by the frontend.
+  //
+  // The backend extracts the Ethereum address from the verified Privy token's
+  // linked accounts, so we do NOT need the wagmi-connected address here.
+  // Wagmi connection and `step === "ready"` are not prerequisites for
+  // Privy-to-backend binding.
   useEffect(() => {
     console.debug("[TradeEscrow] privy session bind effect", {
-      step, hasIdentityToken: !!identityToken, privySessionBound, hasAddress: !!address,
+      hasIdentityToken: !!identityToken, privySessionBound, bindingRetryKey,
     });
-    if (step !== "ready" || !identityToken || privySessionBound || !address) return;
+    if (!identityToken || privySessionBound || bindingRef.current.active || bindingRetryKey >= MAX_BINDING_RETRIES) return;
+
+    bindingRef.current.active = true;
+    const controller = new AbortController();
+    bindingRef.current.controller = controller;
+    const capturedGeneration = requestGenerationRef.current;
+
     void (async () => {
       try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL || ""}/api/auth/privy`, {
-          method: "POST",
-          credentials: "include",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ identityToken }),
-        });
-        console.debug("[TradeEscrow] /api/auth/privy response status", res.status);
-        if (res.ok) {
-          setPrivySessionBound(true);
-        }
-      } catch (e) {
-        console.debug("[TradeEscrow] /api/auth/privy request failed", e instanceof Error ? e.message : String(e));
+        await bindPrivySession(
+          identityToken,
+          process.env.NEXT_PUBLIC_BACKEND_URL || "",
+          (key) => qc.invalidateQueries({ queryKey: key }),
+          (path) => router.push(path),
+          () => {
+            if (capturedGeneration !== requestGenerationRef.current) return;
+            setPrivySessionBound(true);
+          },
+          () => {
+            if (capturedGeneration !== requestGenerationRef.current) return;
+            bindingRef.current.active = false;
+            bindingRef.current.controller = undefined;
+            setBindingRetryKey((k) => k + 1);
+          },
+          controller.signal,
+          capturedGeneration,
+          requestGenerationRef,
+        );
+      } catch (err) {
+        // bindPrivySession handles AbortError internally, so this should
+        // normally not fire. Treat any unexpected error as a failure.
+        if ((err as DOMException)?.name === "AbortError") return;
+        throw err;
       }
     })();
-  }, [step, identityToken, privySessionBound, address]);
+
+    return () => {
+      controller.abort();
+      bindingRef.current.active = false;
+      bindingRef.current.controller = undefined;
+    };
+  }, [identityToken, privySessionBound, bindingRetryKey, bindingRequestId, qc, router]);
 
   const copyAddress = async () => {
     if (!address) return;
