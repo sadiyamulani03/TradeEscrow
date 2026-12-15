@@ -112,10 +112,18 @@ export default function LoginPage() {
   const connectedViaExternal = acctConnected && !connectedViaPrivy;
   const address = acctConnected ? (acctAddress ?? null) : null;
 
+  const embeddedWalletExists = getEmbeddedConnectedWallet(wallets) !== null;
+
   // Persistence: if already connected (via Privy embedded wallet or external
   // wallet like MetaMask), show the ready state immediately instead of the
   // welcome flow.
   useEffect(() => {
+    console.debug("[TradeEscrow] login persistence effect", {
+      privyReady, authenticated, step,
+      walletsReady, embeddedWalletExists,
+      connectedViaPrivy, connectedViaExternal,
+      userHasGoogle: !!user?.google,
+    });
     if (connectedViaPrivy || connectedViaExternal) {
       connectedRef.current = true;
       setStep("ready");
@@ -126,7 +134,10 @@ export default function LoginPage() {
     // connect so the rest of the app sees it as the connected account.
     if (!privyReady || !authenticated || step !== "welcome") return;
     const embedded = getEmbeddedConnectedWallet(wallets);
-    if (!embedded) return;
+    if (!embedded) {
+      console.debug("[TradeEscrow] login persistence: no embedded wallet yet, waiting");
+      return;
+    }
     setStep("creating");
     setPrivyEmbeddedWallet({ getWallet: () => embedded });
     void (async () => {
@@ -134,7 +145,9 @@ export default function LoginPage() {
         await wagmiConnect({ connector: privyEmbeddedConnector });
         connectedRef.current = true;
         setStep("ready");
+        console.debug("[TradeEscrow] login persistence: wagmiConnect succeeded, step=ready");
       } catch (e) {
+        console.debug("[TradeEscrow] login persistence: wagmiConnect failed", e instanceof Error ? e.message : String(e));
         setError(e instanceof Error ? e.message : "Couldn't connect your wallet. Refresh and try again.");
         setStep("welcome");
       }
@@ -153,17 +166,24 @@ export default function LoginPage() {
   // verifies the Privy identity token and only mints a cookie for the verified
   // wallet address -- it never trusts an address supplied by the frontend.
   useEffect(() => {
+    console.debug("[TradeEscrow] privy session bind effect", {
+      step, hasIdentityToken: !!identityToken, privySessionBound, hasAddress: !!address,
+    });
     if (step !== "ready" || !identityToken || privySessionBound || !address) return;
     void (async () => {
       try {
-        await api("/api/auth/privy", {
+        const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL || ""}/api/auth/privy`, {
           method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
           body: JSON.stringify({ identityToken }),
         });
-        setPrivySessionBound(true);
-      } catch {
-        // Backend Privy verification may not be configured (501); the wallet
-        // still works client-side. Don't block the user.
+        console.debug("[TradeEscrow] /api/auth/privy response status", res.status);
+        if (res.ok) {
+          setPrivySessionBound(true);
+        }
+      } catch (e) {
+        console.debug("[TradeEscrow] /api/auth/privy request failed", e instanceof Error ? e.message : String(e));
       }
     })();
   }, [step, identityToken, privySessionBound, address]);
