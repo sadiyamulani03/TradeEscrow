@@ -264,9 +264,21 @@ describe("indexer RPC retry behavior", () => {
 
   it("persists only the reduced toBlock when retry shrinks the range (no skipped blocks)", async () => {
     const head = Number(await chain.pub.getBlockNumber());
+
+    // Probe the current cursor from KV so the refreshed head stays >= from.
+    const probeIndexer = new Indexer(tdb.pool, chain.pub, {
+      escrow: chain.escrow,
+      startBlock: chain.startBlock,
+      confirmations: 0,
+      chunk: 5,
+      reorgDepth: 5,
+    });
+    const from = await probeIndexer.lastBlock() + 1;
+    const refreshedHead = Math.max(from + 1, head - 5);
+
     const { client, allGetLogsCalls, successfulGetLogsCalls } = makeFlakyClient(chain, {
       failGetLogs: 1,
-      blockNumbers: [head, 2],
+      blockNumbers: [head, refreshedHead],
     });
     const rIdx = newFlakyIndexer(tdb.pool, chain, client);
 
@@ -278,11 +290,11 @@ describe("indexer RPC retry behavior", () => {
     // First attempt requested the initial chunk range starting from the cursor,
     // bounded by head. The retry then requests a reduced range.
     const firstCall = allGetLogsCalls[0]!;
-    expect(BigInt(firstCall[0])).toBeGreaterThanOrEqual(0n);
+    expect(BigInt(firstCall[0])).toBeGreaterThanOrEqual(BigInt(from));
     expect(BigInt(firstCall[1])).toBeLessThanOrEqual(BigInt(head));
 
-    // Retry refreshed head to 2 and requested a reduced range starting at the cursor.
-    expect(allGetLogsCalls.some(([f, t]) => t === 2n)).toBe(true);
+    // Retry refreshed head and requested a reduced range starting at the cursor.
+    expect(allGetLogsCalls.some(([f, t]) => t === BigInt(refreshedHead))).toBe(true);
 
     // Successful ranges must be contiguous with no gaps.
     const successfulRanges = successfulGetLogsCalls.map(([f, t]) => ({ from: Number(f), to: Number(t) }));
