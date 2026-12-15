@@ -48,7 +48,9 @@ describe("Sign-In With Ethereum", () => {
     expect(res.json().address).toBe(exporter.address.toLowerCase());
     const c = res.cookies[0]!;
     expect(c.httpOnly).toBe(true);
-    expect(c.sameSite?.toLowerCase()).toBe("lax");
+    expect(c.sameSite?.toLowerCase()).toBe("none");
+    expect(c.secure).toBeUndefined(); // test runs with nodeEnv: "test", not production; Secure is omitted
+    expect(c.path).toBe("/");
     expect(res.json().token).toBeUndefined(); // token never exposed to JS
   });
 
