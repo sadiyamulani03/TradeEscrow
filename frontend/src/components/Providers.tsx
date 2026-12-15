@@ -68,19 +68,30 @@ function PrivyWalletBridge() {
   const connectedViaOther = isConnected && !connectedViaPrivy;
 
   useEffect(() => {
+    console.debug("[TradeEscrow] PrivyWalletBridge effect", {
+      privyReady, authenticated, walletsReady,
+      connectedViaPrivy, connectedViaOther,
+      embeddedWalletExists: getEmbeddedConnectedWallet(wallets) !== null,
+    });
     if (!privyReady || !authenticated || !walletsReady) return;
     // Don't auto-connect the Privy embedded wallet if the user already has an
     // external wallet (MetaMask, etc.) connected -- that would replace it.
     if (connectedViaOther) return;
     const embedded = getEmbeddedConnectedWallet(wallets);
-    if (!embedded) return;
+    if (!embedded) {
+      console.debug("[TradeEscrow] PrivyWalletBridge: no embedded wallet yet, waiting");
+      return;
+    }
     setPrivyEmbeddedWallet({ getWallet: () => embedded });
 
     if (!connectedViaPrivy) {
-      connectAsync({ connector: privyEmbeddedConnector }).catch((err: unknown) => {
+      console.debug("[TradeEscrow] PrivyWalletBridge: attempting connectAsync");
+      connectAsync({ connector: privyEmbeddedConnector }).then(() => {
+        console.debug("[TradeEscrow] PrivyWalletBridge: connectAsync succeeded");
+      }).catch((err: unknown) => {
         // Swallow transient connect errors (e.g. user not yet fully provisioned);
         // the wallet is still advertised to wagmi and will connect on retry.
-        console.warn("[TradeEscrow] Privy embedded wallet connect deferred:", (err as Error)?.message ?? err);
+        console.debug("[TradeEscrow] PrivyWalletBridge: connectAsync failed", (err as Error)?.message ?? err);
       });
     }
   }, [privyReady, authenticated, walletsReady, wallets, connectedViaPrivy, connectedViaOther, connect]);
