@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 
 // Routes that require an authenticated session. Enforcement is opt-in via
 // ENFORCE_AUTH_ROUTES=true so the app keeps working (wallet + contracts) even
-// when the backend Privy verification endpoint is not configured.
+// when the backend SIWE verification endpoint is not configured.
 const PROTECTED = ["/dashboard", "/deals/new", "/deals"];
 
 export function middleware(request: NextRequest) {
