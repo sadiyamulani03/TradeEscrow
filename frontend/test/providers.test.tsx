@@ -88,6 +88,6 @@ describe("Providers AppKit initialization gating", () => {
     // Children still render regardless of init state
     const children = screen.getAllByTestId("child");
     expect(children.length).toBeGreaterThan(0);
-    children.forEach((el) => expect(el.textContent).toBe("child"));
+    children.forEach((el: HTMLElement) => expect(el.textContent).toBe("child"));
   });
 });
