@@ -95,23 +95,32 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       })
   );
+  const [isAppKitInitialized, setIsAppKitInitialized] = useState(false);
 
   const adapter = getWagmiAdapter();
   const wagmiConfig = adapter?.wagmiConfig ?? fallbackConfig;
 
-  // Initialize AppKit (client-side only). createAppKit must be called inside a
-  // client component, which this is.
+  // Initialize AppKit (client-side only). createAppKit must complete before
+  // useAppKit is called, otherwise SSR prerendering fails with
+  // "Please call createAppKit before using useAppKit hook". AppKitCtxProvider
+  // is only rendered after initialization is marked complete.
   useEffect(() => {
     if (!appkitConfigured || !adapter) return;
-    createAppKit({
-      adapters: [adapter],
-      projectId: projectId!,
-      networks,
-      metadata,
-      features: {
-        analytics: false,
-      },
-    });
+    try {
+      createAppKit({
+        adapters: [adapter],
+        projectId: projectId!,
+        networks,
+        metadata,
+        features: {
+          analytics: false,
+        },
+      });
+      setIsAppKitInitialized(true);
+    } catch {
+      // AppKit initialization failed; leave isAppKitInitialized false so the
+      // fallback (no AppKit hooks) is used. External wallets still work.
+    }
   }, [adapter, appkitConfigured, projectId, networks]);
 
   if (!appkitConfigured) {
@@ -135,11 +144,17 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={qc}>
-        <AppKitCtxProvider>
+        {appkitConfigured && isAppKitInitialized ? (
+          <AppKitCtxProvider>
+            <ToastProvider>
+              <SessionProvider>{children}</SessionProvider>
+            </ToastProvider>
+          </AppKitCtxProvider>
+        ) : (
           <ToastProvider>
             <SessionProvider>{children}</SessionProvider>
           </ToastProvider>
-        </AppKitCtxProvider>
+        )}
       </QueryClientProvider>
     </WagmiProvider>
   );
