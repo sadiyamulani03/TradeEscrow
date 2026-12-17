@@ -254,7 +254,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       });
       const token = app.jwt.sign({ sub: address });
       reply.setCookie(COOKIE, token, {
-        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: "none", path: "/", maxAge: SESSION_HOURS * 3600,
+        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: cfg.nodeEnv === "production" ? "none" : "lax", path: "/", maxAge: SESSION_HOURS * 3600,
       });
       return { address };
     } catch (err) {
@@ -299,7 +299,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       if (!address) return reply.code(400).send({ error: "Privy user has no linked Ethereum wallet." });
       const token = app.jwt.sign({ sub: address.toLowerCase() });
       reply.setCookie(COOKIE, token, {
-        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: "none", path: "/", maxAge: SESSION_HOURS * 3600,
+        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: cfg.nodeEnv === "production" ? "none" : "lax", path: "/", maxAge: SESSION_HOURS * 3600,
       });
       return { address, userId: user.id };
     } catch (err) {

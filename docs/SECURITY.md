@@ -22,7 +22,7 @@
 
 ## Application-layer controls
 - Sign-in messages are bound to the site's domain and chain and use single-use server nonces that expire after 10 minutes.
-- Session cookie is httpOnly, SameSite=Lax, Secure in production. No token is readable by page scripts.
+- Session cookie is httpOnly. It uses SameSite=Lax in development and SameSite=None; Secure in production because the Vercel frontend and Render API are on different sites. No token is readable by page scripts.
 - CORS allow-list, helmet, rate limits (stricter on sign-in), 32 KB body limit, schema validation on every route, and values are always bound as query parameters, never concatenated into SQL (the one interpolated identifier, the role column, comes from a fixed enum).
 - Notes are written with `PUT` + JSON. A cross-site page can't send that without a CORS preflight, which the allow-list rejects. (`logout` is the only cookie-authenticated `POST`.)
 - Private notes are visible only to the deal's three addresses.
