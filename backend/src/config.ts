@@ -110,6 +110,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.START_BLOCK !== undefined) overrides.startBlock = e.START_BLOCK;
   const deployment = loadDeployment(e.CHAIN_ID, overrides);
 
+  // A deployed production indexer must start at the contract's actual
+  // deployment block. Falling back to block zero can trigger an enormous
+  // historical scan and leave the service permanently behind.
+  if (e.NODE_ENV === "production" && deployment.deployed && deployment.startBlock === 0) {
+    throw new Error(
+      "START_BLOCK must be set to the actual contract deployment block in production; refusing to index from block zero.",
+    );
+  }
+
   return {
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
