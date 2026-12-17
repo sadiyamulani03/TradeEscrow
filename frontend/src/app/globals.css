@@ -157,3 +157,37 @@ body {
 @keyframes float { 0%,100% { transform: translate(0,0) scale(1); } 33% { transform: translate(40px,-30px) scale(1.08); } 66% { transform: translate(-30px,40px) scale(0.95); } }
 
 @media (prefers-reduced-motion: reduce) { .site-bg .blob { animation: none; } .shimmer::after { animation: none; } }
+
+
+/* Responsive and touch-friendly defaults. */
+html { scroll-padding-top: 5.5rem; }
+body { overflow-x: hidden; }
+button, a, input, select, textarea { touch-action: manipulation; }
+img, video, canvas, svg { max-width: 100%; }
+
+@media (max-width: 640px) {
+  body { font-size: 0.9375rem; }
+  main { padding-top: 1.25rem !important; padding-bottom: 2rem !important; }
+  .display { overflow-wrap: anywhere; }
+  .btn { min-height: 2.875rem; padding: 0.75rem 1rem; }
+  .field { min-height: 2.875rem; font-size: 16px; }
+  .card { border-radius: 10px; }
+  .hash { overflow-wrap: anywhere; }
+  .site-bg .blob { filter: blur(64px); opacity: 0.16; }
+  .site-bg .b1 { width: 280px; height: 280px; }
+  .site-bg .b2 { width: 300px; height: 300px; }
+  .site-bg .b3 { width: 240px; height: 240px; }
+}
+
+@media (max-width: 380px) {
+  .display { letter-spacing: -0.035em; }
+  .btn { font-size: 0.875rem; }
+}
+
+@media (hover: none) {
+  .hover-lift:hover, .btn-primary:hover:not(:disabled) { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

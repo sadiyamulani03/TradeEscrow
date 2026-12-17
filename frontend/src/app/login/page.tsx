@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAccount, useConnect, useDisconnect, useSignMessage } from "wagmi";
+import { useAccount, useSignMessage } from "wagmi";
 import { createSiweMessage } from "viem/siwe";
 import { api } from "@/lib/api";
-import { useSession } from "@/components/Session";
 import { useQueryClient } from "@tanstack/react-query";
 import { CHAIN_ID } from "@/lib/chain";
 import { decodeError } from "@/lib/errors";
@@ -13,14 +12,11 @@ import { useAppKitCtx } from "@/components/Providers";
 
 type Step = "welcome" | "ready";
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+$/;
-
 export default function LoginPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const { address: walletAddress, isConnected } = useAccount();
   const { signMessageAsync } = useSignMessage();
-  const { signIn } = useSession();
   const appKitCtx = useAppKitCtx();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -28,7 +24,7 @@ export default function LoginPage() {
   const [step, setStep] = useState<Step>("welcome");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const connectedRef = useRef(false);
+  const siweAttemptedForRef = useRef<string | null>(null);
 
   const handleConnect = useCallback(async () => {
     setError(null);
@@ -53,15 +49,22 @@ export default function LoginPage() {
   // external wallet), show the ready state immediately.
   useEffect(() => {
     if (!mounted) return;
-    if (isConnected && walletAddress) {
-      connectedRef.current = true;
-      setStep("ready");
-    }
+    if (isConnected && walletAddress) setStep("ready");
+    else setStep("welcome");
   }, [mounted, isConnected, walletAddress]);
 
   // After the wallet is connected via AppKit, bind it to the backend session via SIWE.
   useEffect(() => {
-    if (!mounted || !isConnected || !walletAddress || connectedRef.current) return;
+    if (!mounted || !isConnected || !walletAddress) {
+      siweAttemptedForRef.current = null;
+      return;
+    }
+
+    const walletKey = walletAddress.toLowerCase();
+    if (siweAttemptedForRef.current === walletKey) return;
+    // Mark before starting so React Strict Mode and rerenders cannot open
+    // multiple signature prompts for the same connected account.
+    siweAttemptedForRef.current = walletKey;
 
     const runSiwe = async () => {
       setBusy(true);
@@ -90,7 +93,6 @@ export default function LoginPage() {
         setError(e instanceof Error ? e.message : decodeError(e));
       } finally {
         setBusy(false);
-        connectedRef.current = true;
         setStep("ready");
       }
     };

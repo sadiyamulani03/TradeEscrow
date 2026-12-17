@@ -56,8 +56,10 @@ export class Indexer {
     const last = await this.lastBlock();
     const storedHash = await kvGet(this.pool, "last_hash");
     if (last < this.opts.startBlock || !storedHash) return;
-    const onChain = await this.client.getBlock({ blockNumber: BigInt(last) }).catch(() => null);
-    if (onChain && onChain.hash === storedHash) return;
+    // A temporary RPC failure is not evidence of a chain reorganisation.
+    // Let the polling loop retry instead of deleting valid indexed history.
+    const onChain = await this.client.getBlock({ blockNumber: BigInt(last) });
+    if (onChain.hash === storedHash) return;
 
     const newLast = Math.max(this.opts.startBlock - 1, last - this.opts.reorgDepth);
     this.log.info({ last, newLast }, "reorg detected, rewinding");
