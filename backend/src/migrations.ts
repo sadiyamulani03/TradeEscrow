@@ -81,6 +81,21 @@ export const MIGRATIONS: Migration[] = [
 ) ${OPTS}`,
     ],
   },
+  {
+    id: 2,
+    name: "email_notifications",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS email_notifications (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  deal_id     CHAR(66)        NOT NULL,
+  event       VARCHAR(40)     NOT NULL,
+  recipient   VARCHAR(255)    NOT NULL,
+  sent_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  KEY email_notifications_deal_event (deal_id, event)
+) ${OPTS}`,
+    ],
+  },
 ];
 
 /** Run pending migrations. A MySQL named lock makes this safe if several instances boot at once. */

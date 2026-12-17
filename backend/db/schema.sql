@@ -63,3 +63,13 @@ CREATE TABLE IF NOT EXISTS deal_meta (
   updated_at  BIGINT UNSIGNED NOT NULL,
   PRIMARY KEY (deal_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS email_notifications (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  deal_id     CHAR(66)        NOT NULL,
+  event       VARCHAR(40)     NOT NULL,
+  recipient   VARCHAR(255)    NOT NULL,
+  sent_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  KEY email_notifications_deal_event (deal_id, event)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -106,10 +106,10 @@ export default function NewDeal() {
 
           {!isConnected && <p className="text-sm text-steel">Sign in with the button at the top right to continue.</p>}
           {wrongChain && <p role="alert" className="text-sm text-port">Switch your wallet to {CHAIN.name} using the banner above.</p>}
-          {tx.error && <p role="alert" className="rounded-card border border-port bg-port/10 p-3 text-sm text-port">{tx.error}</p>}
+          {tx.error && <p role="alert" className="rounded-card border border-port bg-port/10 p-3 text-sm text-port">{tx.error.message}</p>}
 
           <button type="submit" className="btn btn-primary shimmer w-full sm:w-auto" disabled={tx.busy || !isConnected || wrongChain || !DEPLOYED}>
-            {tx.phase === "wallet" ? "Confirm in your wallet…" : tx.phase === "confirming" ? "Opening deal on-chain…" : "Open deal"}
+            {tx.phase === "awaiting_wallet" ? "Confirm in your wallet…" : tx.phase === "confirming" ? "Opening deal on-chain…" : "Open deal"}
           </button>
         </form>
 

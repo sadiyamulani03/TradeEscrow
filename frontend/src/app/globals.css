@@ -191,3 +191,23 @@ img, video, canvas, svg { max-width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Print-optimized deal export (PDF via browser "Save as PDF"). */
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { background: #fff !important; color: #111 !important; overflow: visible; }
+  .no-print, header, footer, nav, .toast, .bg-paper, .site-bg { display: none !important; }
+  main { max-width: none; padding: 0 !important; margin: 0 !important; min-height: auto; }
+  .print-section { page-break-inside: avoid; }
+  .print-break { page-break-before: always; }
+  h1, h2, h3 { color: #111 !important; }
+  .hash, .num { color: #111 !important; }
+  a { color: #111 !important; text-decoration: underline; }
+  .btn, input, textarea, select { display: none !important; }
+  .card { border: 1px solid #999; border-radius: 0; box-shadow: none; background: #fff !important; }
+  .text-steel, .text-ink { color: #333 !important; }
+  .border-line { border-color: #999 !important; }
+  .bg-sheet { background: #fff !important; }
+  .text-port { color: #b00020 !important; }
+  .text-teal-deep { color: #0e7c76 !important; }
+}

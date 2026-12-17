@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { createPublicClient, http } from "viem";
 import { foundry } from "viem/chains";
 import { Indexer } from "../src/indexer.js";
+import { makeNotifier } from "../src/email.js";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { testConfig, startChain, createTestDb, type Chain } from "./helpers.js";
@@ -15,7 +16,7 @@ beforeAll(async () => {
   tdb = await createTestDb();
   const db = tdb.pool;
   const indexer = new Indexer(db, chain.pub, { escrow: chain.escrow, startBlock: chain.startBlock, confirmations: 0, chunk: 100, reorgDepth: 5 });
-  app = await buildApp({ cfg: testConfig(chain), db, client: chain.pub, indexer });
+  app = await buildApp({ cfg: testConfig(chain), db, client: chain.pub, indexer, emailNotifier: makeNotifier(db, null) });
 });
 afterAll(async () => { await app?.close(); chain?.stop(); await tdb?.drop(); });
 
@@ -61,7 +62,7 @@ describe("degraded mode when contracts are not deployed", () => {
       deployment: { chainId: 31337, deployed: false, token: "0x0000000000000000000000000000000000000000", escrow: "0x0000000000000000000000000000000000000000", startBlock: 0, explorer: "" },
     });
     const indexer = new Indexer(db, client as never, { escrow: cfg.deployment.escrow, startBlock: 0, confirmations: 0, chunk: 100, reorgDepth: 5 });
-    const a = await buildApp({ cfg, db, client: client as never, indexer });
+    const a = await buildApp({ cfg, db, client: client as never, indexer, emailNotifier: makeNotifier(db, null) });
     const ready = await a.inject({ url: "/ready" });
     expect(ready.statusCode).toBe(503);
     expect(ready.json().problems.join(" ")).toMatch(/not deployed/);

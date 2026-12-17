@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { PublicClient } from "viem";
 import { buildApp } from "../src/app.js";
 import { Indexer } from "../src/indexer.js";
+import { makeNotifier } from "../src/email.js";
 import {
   Driver,
   exporter,
@@ -49,7 +50,7 @@ beforeAll(async () => {
   tdb = await createTestDb();
   const db = tdb.pool;
   const indexer = new Indexer(db, chain.pub, { escrow: chain.escrow, startBlock: chain.startBlock, confirmations: 0, chunk: 100, reorgDepth: 5 });
-  app = await buildApp({ cfg: testConfig(chain), db, client: chain.pub, indexer });
+  app = await buildApp({ cfg: testConfig(chain), db, client: chain.pub, indexer, emailNotifier: makeNotifier(db, null) });
 
   // One deal that WILL be indexed (in DB).
   indexedDealId = await d.open(1_000_00n);
@@ -184,6 +185,7 @@ describe("on-chain read failure is a safe server error", () => {
       db,
       client: makeThrowingClient(chain),
       indexer: new Indexer(db, chain.pub, { escrow: chain.escrow, startBlock: chain.startBlock, confirmations: 0, chunk: 100, reorgDepth: 5 }),
+      emailNotifier: makeNotifier(db, null),
     });
   });
   afterAll(async () => { await flakyApp?.close(); });

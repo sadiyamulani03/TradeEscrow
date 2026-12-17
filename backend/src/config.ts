@@ -24,6 +24,7 @@ const EnvSchema = z.object({
   HOST: z.string().default("0.0.0.0"),
   CHAIN_ID: z.coerce.number().int().positive().default(80002),
   RPC_URL: z.string().url().optional(),
+  RPC_URL_FALLBACK: z.string().url().optional(),
   DATABASE_URL: z.string().regex(/^mysql:\/\//, "must be a MySQL URL like mysql://user:password@host:3306/database"),
   DATABASE_SSL: z.enum(["true", "false"]).default("false"),
   DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL: z.enum(["true", "false"]).default("false"),
@@ -43,6 +44,14 @@ const EnvSchema = z.object({
   // Set these in the Privy dashboard (Application → API keys / JWKS).
   PRIVY_APP_ID: z.string().optional(),
   PRIVY_JWKS_URL: z.string().url().optional(),
+  EMAIL_PROVIDER: z.enum(["none", "smtp", "resend", "sendgrid"]).default("none"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().email().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM_EMAIL: z.string().email().optional(),
 });
 
 export interface Config {
@@ -51,6 +60,7 @@ export interface Config {
   host: string;
   chain: Chain;
   rpcUrl: string;
+  rpcUrlFallback: string | null;
   databaseUrl: string;
   databaseSsl: boolean;
   databaseAllowPublicKeyRetrieval: boolean;
@@ -65,6 +75,14 @@ export interface Config {
   authRateLimit: number;
   privyAppId: string | null;
   privyJwksUrl: string | null;
+  emailProvider: "none" | "smtp" | "resend" | "sendgrid";
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpUser: string | null;
+  smtpPass: string | null;
+  smtpFrom: string | null;
+  resendApiKey: string | null;
+  resendFromEmail: string | null;
   deployment: Deployment;
 }
 
@@ -125,6 +143,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: e.HOST,
     chain,
     rpcUrl,
+    rpcUrlFallback: e.RPC_URL_FALLBACK ?? null,
     databaseUrl: e.DATABASE_URL,
     databaseSsl: e.DATABASE_SSL === "true",
     databaseAllowPublicKeyRetrieval: e.DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL === "true",
@@ -139,6 +158,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authRateLimit: e.AUTH_RATE_LIMIT,
     privyAppId: e.PRIVY_APP_ID ?? null,
     privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
+    emailProvider: e.EMAIL_PROVIDER ?? "none",
+    smtpHost: e.SMTP_HOST ?? null,
+    smtpPort: e.SMTP_PORT ?? null,
+    smtpUser: e.SMTP_USER ?? null,
+    smtpPass: e.SMTP_PASS ?? null,
+    smtpFrom: e.SMTP_FROM ?? null,
+    resendApiKey: e.RESEND_API_KEY ?? null,
+    resendFromEmail: e.RESEND_FROM_EMAIL ?? null,
     deployment,
   };
 }

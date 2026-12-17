@@ -11,6 +11,7 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
+import { EmailNotifier } from "./email.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
@@ -21,6 +22,7 @@ export interface AppContext {
   db: Pool;
   client: PublicClient;
   indexer: Indexer;
+  emailNotifier: EmailNotifier;
   logger?: boolean | object;
 }
 
@@ -36,6 +38,7 @@ const ListQuery = z.object({
   status: z.enum(STATUS.filter((s) => s !== "None") as unknown as [string, ...string[]]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  cursor: z.string().optional(),
 });
 
 const MetaBody = z.object({
@@ -51,7 +54,7 @@ const VerifyBody = z.object({
 });
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
-  const { cfg, db, client, indexer } = ctx;
+  const { cfg, db, client, indexer, emailNotifier } = ctx;
   const app = Fastify({
     logger: ctx.logger ?? (cfg.nodeEnv === "test" ? false : { redact: ["req.headers.cookie", "req.headers.authorization"] }),
     trustProxy: true,
@@ -137,7 +140,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.get("/api/deals", async (req, reply) => {
     const q = ListQuery.safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "Invalid query", details: q.error.flatten().fieldErrors });
-    const { address, role, status, limit, offset } = q.data;
+    const { address, role, status, limit, offset, cursor } = q.data;
 
     const where: string[] = [];
     const params: (string | number)[] = [];
@@ -150,11 +153,36 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     if (status) { where.push("status = ?"); params.push(status); }
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-    const found = await rows<DealRow>(
-      db, `SELECT * FROM deals ${clause} ORDER BY opened_block DESC, id LIMIT ? OFFSET ?`, [...params, limit, offset],
-    );
+    let nextCursor: string | null = null;
+    let found: DealRow[];
+
+    if (cursor) {
+      let decoded: { openedBlock: number; id: string };
+      try {
+        decoded = JSON.parse(Buffer.from(cursor, "base64").toString("utf8"));
+      } catch {
+        return reply.code(400).send({ error: "Invalid cursor" });
+      }
+      if (typeof decoded.openedBlock !== "number" || typeof decoded.id !== "string") {
+        return reply.code(400).send({ error: "Invalid cursor" });
+      }
+      found = await rows<DealRow>(
+        db,
+        `SELECT * FROM deals ${clause} AND (opened_block < ? OR (opened_block = ? AND id < ?)) ORDER BY opened_block DESC, id LIMIT ?`,
+        [...params, decoded.openedBlock, decoded.openedBlock, decoded.id, limit + 1],
+      );
+      if (found.length > limit) {
+        const last = found.pop()!;
+        nextCursor = Buffer.from(JSON.stringify({ openedBlock: last.opened_block, id: last.id })).toString("base64");
+      }
+    } else {
+      found = await rows<DealRow>(
+        db, `SELECT * FROM deals ${clause} ORDER BY opened_block DESC, id LIMIT ? OFFSET ?`, [...params, limit, offset],
+      );
+    }
+
     const total = Number((await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM deals ${clause}`, params))!.n);
-    return { total, limit, offset, deals: found.map(serializeDeal) };
+    return { total, limit, offset, nextCursor, deals: found.map(serializeDeal) };
   });
 
   app.get("/api/deals/:id", async (req, reply) => {
