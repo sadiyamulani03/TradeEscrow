@@ -9,7 +9,7 @@ import type { PublicClient, Abi } from "viem";
 import type { Config } from "./config.js";
 import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
-import { STATUS, serializeDeal, type DealRow } from "./deals.js";
+import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
@@ -160,30 +160,60 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.get("/api/deals/:id", async (req, reply) => {
     const id = dealIdSchema.safeParse((req.params as { id: string }).id);
     if (!id.success) return reply.code(400).send({ error: "Invalid deal id" });
-    const row = await getDealRow(id.data);
-    if (!row) return reply.code(404).send({ error: "Deal not indexed (yet). It may still be waiting for confirmations." });
+    const dealId = id.data;
 
-    const events = await rows<{ block_number: number; log_index: number; tx_hash: string; block_time: number; name: string; args: unknown }>(
-      db, "SELECT block_number, log_index, tx_hash, block_time, name, args FROM events WHERE deal_id = ? ORDER BY block_number, log_index", [id.data],
-    );
-
-    // Cross-check the indexed status against the chain itself.
+    const row = await getDealRow(dealId);
+    let deal: DealRow;
+    let timeline: Array<{ event: string; blockNumber: number; txHash: string; time: number; args: Record<string, string> }>;
     let onChainStatus: string | null = null;
-    try {
-      const d = (await client.readContract({
-        address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [id.data as `0x${string}`],
-      })) as { status: number };
-      onChainStatus = STATUS[Number(d.status)] ?? null;
-    } catch { /* rpc unavailable: report unknown rather than guess */ }
+    let inSync: boolean | null = null;
 
-    return {
-      deal: serializeDeal(row),
-      timeline: events.map((e) => ({
+    if (row) {
+      // Existing database-backed path.
+      const events = await rows<{ block_number: number; log_index: number; tx_hash: string; block_time: number; name: string; args: unknown }>(
+        db, "SELECT block_number, log_index, tx_hash, block_time, name, args FROM events WHERE deal_id = ? ORDER BY block_number, log_index", [dealId],
+      );
+      timeline = events.map((e) => ({
         event: e.name, blockNumber: Number(e.block_number), txHash: e.tx_hash, time: Number(e.block_time),
         args: parseJson<Record<string, string>>(e.args),
-      })),
+      }));
+
+      // Cross-check the indexed status against the chain itself.
+      try {
+        const d = (await client.readContract({
+          address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [dealId as `0x${string}`],
+        })) as { status: number };
+        onChainStatus = STATUS[Number(d.status)] ?? null;
+      } catch { /* rpc unavailable: report unknown rather than guess */ }
+
+      deal = row;
+      inSync = onChainStatus === null ? null : onChainStatus === row.status;
+    } else {
+      // No database row: fall back to the on-chain contract as the source of truth.
+      let d: OnChainDeal;
+      try {
+        d = (await client.readContract({
+          address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [dealId as `0x${string}`],
+        })) as OnChainDeal;
+      } catch {
+        return reply.code(502).send({ error: "Could not read the deal from the network." });
+      }
+
+      onChainStatus = STATUS[Number(d.status)] ?? null;
+      if (!onChainStatus || onChainStatus === "None") {
+        return reply.code(404).send({ error: "Deal not indexed (yet). It may still be waiting for confirmations." });
+      }
+
+      deal = toOnChainDealView(dealId, d);
+      timeline = [];
+      inSync = false;
+    }
+
+    return {
+      deal: serializeDeal(deal),
+      timeline,
       onChainStatus,
-      inSync: onChainStatus === null ? null : onChainStatus === row.status,
+      inSync,
     };
   });
 
@@ -284,13 +314,36 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     if (!user) { reply.code(401).send({ error: "Sign in with your wallet first" }); return null; }
     const id = dealIdSchema.safeParse((req.params as { id: string }).id);
     if (!id.success) { reply.code(400).send({ error: "Invalid deal id" }); return null; }
-    const row = await getDealRow(id.data);
-    if (!row) { reply.code(404).send({ error: "Deal not found" }); return null; }
-    if (![row.exporter, row.importer, row.arbiter].includes(user)) {
+    const dealId = id.data;
+
+    const row = await getDealRow(dealId);
+    let exporter: string, importer: string, arbiter: string;
+
+    if (row) {
+      exporter = row.exporter; importer = row.importer; arbiter = row.arbiter;
+    } else {
+      // No database row: verify the deal exists on-chain and derive participants from the contract.
+      let d: OnChainDeal;
+      try {
+        d = (await client.readContract({
+          address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [dealId as `0x${string}`],
+        })) as OnChainDeal;
+      } catch {
+        return reply.code(502).send({ error: "Could not verify the deal on-chain." });
+      }
+      const status = STATUS[Number(d.status)] ?? null;
+      if (!status || status === "None") {
+        reply.code(404).send({ error: "Deal not found" }); return null;
+      }
+      exporter = d.exporter.toLowerCase(); importer = d.importer.toLowerCase(); arbiter = d.arbiter.toLowerCase();
+    }
+
+    const u = user.toLowerCase();
+    if (![exporter, importer, arbiter].includes(u)) {
       reply.code(403).send({ error: "Only the exporter, importer or arbiter can see these notes" });
       return null;
     }
-    return { user, id: id.data };
+    return { user: u, id: dealId };
   }
 
   app.get("/api/deals/:id/meta", async (req, reply) => {

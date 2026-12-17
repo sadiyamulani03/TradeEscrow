@@ -87,6 +87,49 @@ export async function rebuildDeals(q: Q, dealIds: string[]): Promise<void> {
   }
 }
 
+/** Shape of the contract's `getDeal(bytes32)` return, matching the Solidity Deal struct field order. */
+export interface OnChainDeal {
+  exporter: string;
+  amount: bigint;
+  importer: string;
+  exportDeadline: bigint;
+  disputeWindow: bigint;
+  status: number;
+  arbiter: string;
+  shippedAt: bigint;
+  disputedAt: bigint;
+  feeBps: number;
+  evidenceHash: string;
+}
+
+/**
+ * Build a DealRow-shaped view from live on-chain data when no database row exists yet.
+ * All synthesized fields default to zero/null: there is no indexed event history to report.
+ */
+export function toOnChainDealView(id: string, d: OnChainDeal): DealRow {
+  const status = STATUS[Number(d.status)] ?? "None";
+  const ev = d.evidenceHash && /^0x0+$/.test(d.evidenceHash) ? null : d.evidenceHash;
+  return {
+    id,
+    exporter: d.exporter.toLowerCase(),
+    importer: d.importer.toLowerCase(),
+    arbiter: d.arbiter.toLowerCase(),
+    amount: String(d.amount),
+    export_deadline: Number(d.exportDeadline),
+    dispute_window: Number(d.disputeWindow),
+    fee_bps: Number(d.feeBps),
+    status: status as StatusName,
+    shipped_at: Number(d.shippedAt) === 0 ? null : Number(d.shippedAt),
+    disputed_at: Number(d.disputedAt) === 0 ? null : Number(d.disputedAt),
+    evidence_hash: ev,
+    settlement: null,
+    opened_block: 0,
+    opened_at: 0,
+    updated_block: 0,
+    updated_at: 0,
+  } as unknown as DealRow;
+}
+
 export interface DealRow {
   id: string; exporter: string; importer: string; arbiter: string; amount: string;
   export_deadline: number; dispute_window: number; fee_bps: number; status: StatusName;
