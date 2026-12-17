@@ -31,7 +31,7 @@ describe("MySQL schema and migrations", () => {
 
   it("created every table with the expected columns", async () => {
     const t = await rows<{ TABLE_NAME: string }>(db, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY 1");
-    expect(t.map((x) => x.TABLE_NAME)).toEqual(["deal_meta", "deals", "events", "kv", "nonces", "schema_migrations"]);
+    expect(t.map((x) => x.TABLE_NAME)).toEqual(["deal_meta", "deals", "email_notifications", "events", "kv", "nonces", "schema_migrations"]);
     const amount = await one<{ COLUMN_TYPE: string }>(db, "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deals' AND COLUMN_NAME = 'amount'");
     expect(amount!.COLUMN_TYPE).toMatch(/decimal\(30,0\)/i);
     const engines = await rows<{ ENGINE: string }>(db, "SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()");
@@ -48,7 +48,7 @@ describe("MySQL schema and migrations", () => {
     const fresh = await createTestDbRaw();
     try {
       const results = await Promise.all([migrate(fresh.pool), migrate(fresh.pool), migrate(fresh.pool)]);
-      expect(results.flat()).toEqual([1]); // applied exactly once across all callers
+      expect(results.flat()).toEqual([1, 2]); // applied exactly once across all callers
     } finally { await fresh.drop(); }
   });
 

@@ -75,7 +75,7 @@ export default function Dashboard() {
 
       <div className="grid gap-4 md:grid-cols-[1.2fr_1fr]">
         <WalletCard balance={token.balance} decimals={token.decimals} symbol={token.symbol} address={address} lowGas={lowGas} />
-        <div className="card glass hover-lift grid grid-cols-3 divide-x divide-line p-4 text-sm" aria-label="Network totals">
+        <div className="card glass hover-lift grid sm:grid-cols-3 divide-x divide-line p-4 text-sm" aria-label="Network totals">
           <Stat label="In escrow now" value={stats.data ? formatAmount(BigInt(stats.data.lockedAmount), stats.data.tokenDecimals) : "–"} />
           <Stat label="Settled" value={stats.data ? formatAmount(BigInt(stats.data.settledAmount), stats.data.tokenDecimals) : "–"} />
           <Stat label="Deals" value={stats.data ? String(stats.data.totalDeals) : "–"} />
@@ -90,7 +90,7 @@ export default function Dashboard() {
           ))}
           <div className="relative ml-auto">
             <svg className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-steel" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden><circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" /><path d="M21 21l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by deal id or address" aria-label="Search deals" className="field !min-h-9 w-56 py-1.5 pl-8 text-sm" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by deal id or address" aria-label="Search deals" className="field !min-h-9 w-full sm:w-56 py-1.5 pl-8 text-sm" />
           </div>
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} className="size-4 accent-teal" />
@@ -167,10 +167,10 @@ function WalletCard({ balance, decimals, symbol, address, lowGas }: { balance?: 
           <div className="num text-2xl font-semibold">{balance === undefined ? "–" : formatAmount(balance, decimals)} <span className="text-base font-normal text-steel">{symbol}</span></div>
         </div>
         <button className="btn btn-ghost" disabled={!DEPLOYED || tx.busy} onClick={mint}>
-          {tx.phase === "wallet" ? "Confirm in your wallet…" : tx.phase === "confirming" ? "Adding…" : "Get 1,000 test mDDSC"}
+          {tx.phase === "awaiting_wallet" ? "Confirm in your wallet…" : tx.phase === "confirming" ? "Adding…" : "Get 1,000 test mDDSC"}
         </button>
       </div>
-      {tx.error && <p role="alert" className="mt-2 text-sm text-port">{tx.error}</p>}
+      {tx.error && <p role="alert" className="mt-2 text-sm text-port">{tx.error.message}</p>}
       {lowGas && (
         <p role="alert" className="mt-3 rounded-card bg-buoy/20 p-2 text-sm">
           You have no {GAS_SYMBOL} to pay network fees on {CHAIN.name}.{" "}

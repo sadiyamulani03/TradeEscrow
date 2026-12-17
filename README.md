@@ -86,6 +86,26 @@ Signing in: connect an injected wallet (MetaMask, Rabby, …), Coinbase Wallet, 
 
 Documentation: [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Security](docs/SECURITY.md) · [Limitations](docs/KNOWN-LIMITATIONS.md) · [Deployment](docs/DEPLOYMENT.md) · [Demo script](docs/DEMO.md) · [Pitch notes](docs/PITCH.md)
 
+## Indexer RPC fallback
+
+The backend supports a primary and an optional secondary RPC provider (`RPC_URL` / `RPC_URL_FALLBACK`). If the primary provider fails, the indexer retries with exponential backoff and transparently fails over to the secondary. RPC outages are never mistaken for chain reorganisations: indexed history is only rewritten when a stored block hash actually differs from the chain.
+
+## Cursor-based pagination
+
+`GET /api/deals` supports an opaque `cursor` parameter for stable, duplicate-free pagination alongside the existing `offset`-based mode (kept for backward compatibility). Maximum page size is 100.
+
+## Deal PDF export
+
+Any deal page has an "Export as PDF" button that uses the browser's print-to-PDF. The printed view shows only deal details (parties, amounts, status, deadlines, hashes, settlement) and hides navigation. Blockchain-verified fields are shown alongside off-chain private notes so the distinction is clear on paper.
+
+## Email notifications (optional)
+
+An email notification interface (`backend/src/email.ts`) is wired in. By default a no-op provider is used -- no email is sent. To enable, set `EMAIL_PROVIDER` to `smtp`, `resend` or `sendgrid` plus the matching `SMTP_*` / `RESEND_*` credentials. Notifications are idempotent (recorded per deal + event) and are only dispatched after the corresponding on-chain event is confirmed. Never commit email credentials.
+
+## Transaction state handling
+
+The frontend tracks each transaction through explicit states: `idle`, `preparing`, `awaiting_wallet`, `submitted`, `confirming`, `confirmed`, `reverted`, `replaced`, `cancelled`, `error`. Wallet rejections, insufficient balance/gas, wrong network, RPC timeouts and failed receipts produce plain-language messages. Success is never reported before a transaction is confirmed on-chain.
+
 ## Responsive UI
 
 The frontend includes a collapsible mobile navigation and touch-friendly controls. Verify the landing page, dashboard, deal creation form, deal detail page, activity feed, and wallet connection flow at 320px, 375px, 390px, 768px, and desktop widths. Test both light and dark themes and ensure transaction dialogs remain usable on small screens.
