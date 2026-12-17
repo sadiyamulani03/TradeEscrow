@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { foundry } from "viem/chains";
+import type { PublicClient } from "viem";
 import { one, type Pool } from "../src/db.js";
 import { backfillDeal } from "../src/backfill.js";
 import {
@@ -117,6 +118,38 @@ describe("backfillDeal", () => {
       [id],
     );
     expect(Number(eventCount!.n)).toBe(1);
+  });
+
+  it("rejects a matching DealOpened log emitted by a different contract", async () => {
+    const { hash } = await openFreshDeal("wrong-emitter");
+    const receipt = await chain.pub.getTransactionReceipt({ hash });
+    const wrongEmitter = `0x${"33".repeat(20)}`;
+    const client = {
+      getTransactionReceipt: async () => ({
+        ...receipt,
+        logs: receipt.logs.map((log) => ({ ...log, address: wrongEmitter as `0x${string}` })),
+      }),
+      getBlock: chain.pub.getBlock.bind(chain.pub),
+    } as unknown as PublicClient;
+
+    await expect(backfillDeal(db, client, chain.escrow, hash)).rejects.toThrow(
+      /DealOpened event was emitted by .* not escrow contract/,
+    );
+  });
+
+  it("rejects a receipt whose block hash is no longer canonical", async () => {
+    const { hash } = await openFreshDeal("stale-receipt");
+    const client = {
+      getTransactionReceipt: chain.pub.getTransactionReceipt.bind(chain.pub),
+      getBlock: async (args: Parameters<PublicClient["getBlock"]>[0]) => {
+        const block = await chain.pub.getBlock(args as never);
+        return { ...block, hash: `0x${"44".repeat(32)}` as `0x${string}` };
+      },
+    } as unknown as PublicClient;
+
+    await expect(backfillDeal(db, client, chain.escrow, hash)).rejects.toThrow(
+      /is no longer canonical/,
+    );
   });
 
   it("invalid transaction hash throws", async () => {
