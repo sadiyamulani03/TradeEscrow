@@ -12,6 +12,7 @@ import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
 import { EmailNotifier } from "./email.js";
+import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
@@ -46,6 +47,10 @@ const MetaBody = z.object({
   goods: z.string().trim().max(2000).optional(),
   invoiceRef: z.string().trim().max(80).optional(),
   notes: z.string().trim().max(2000).optional(),
+});
+
+const BackfillBody = z.object({
+  txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "Invalid transaction hash").transform((s) => s as `0x${string}`),
 });
 
 const VerifyBody = z.object({
@@ -135,6 +140,24 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     confirmations: cfg.confirmations,
     indexer: indexer.status(),
   }));
+
+  // ───────── targeted deal persistence ─────────
+  // A successful openDeal transaction should be indexed immediately rather than
+  // waiting for the background indexer to catch up with the chain.
+  app.post("/api/deals/backfill", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    if (!dep.deployed) return reply.code(503).send({ error: "Contracts are not deployed on this chain." });
+    const body = BackfillBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid transaction hash" });
+    try {
+      const result = await backfillDeal(db, client, dep.escrow, body.data.txHash);
+      return { ok: true, dealId: result.dealId, inserted: result.inserted };
+    } catch (err) {
+      req.log.warn({ err }, "targeted deal backfill failed");
+      return reply.code(502).send({
+        error: "The transaction is confirmed on-chain, but database synchronization failed. The background indexer will retry.",
+      });
+    }
+  });
 
   // ───────── deals (public chain data) ─────────
   app.get("/api/deals", async (req, reply) => {

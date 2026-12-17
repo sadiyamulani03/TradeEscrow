@@ -1,5 +1,5 @@
 import { parseEventLogs, type Abi, type PublicClient } from "viem";
-import { exec, one, tx, type Pool } from "./db.js";
+import { exec, tx, type Pool } from "./db.js";
 import { applyEvent, type IndexedEvent } from "./deals.js";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 
@@ -60,11 +60,27 @@ export async function backfillDeal(
   }
 
   const log = parsed[0]!;
+  // A matching topic is not enough: only accept logs emitted by the configured
+  // escrow contract, even if another contract emits an identical event.
+  if (log.address.toLowerCase() !== escrow.toLowerCase()) {
+    throw new Error(
+      `DealOpened event was emitted by ${log.address}, not escrow contract ${escrow}.`,
+    );
+  }
   const args = log.args as Record<string, unknown>;
-  const dealId = String(args.dealId).toLowerCase();
+  if (typeof args.dealId !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(args.dealId)) {
+    throw new Error(`DealOpened event in transaction ${txHash} has an invalid dealId.`);
+  }
+  const dealId = args.dealId.toLowerCase();
 
-  // 5. Build the IndexedEvent from receipt + block data.
+  // 5. Build the IndexedEvent from receipt + canonical block data. A receipt
+  // can become stale during a reorg between receipt lookup and persistence.
   const block = await client.getBlock({ blockNumber: receipt.blockNumber });
+  if (block.hash !== receipt.blockHash) {
+    throw new Error(
+      `Transaction ${txHash} is no longer canonical at block ${receipt.blockNumber}; retry after the chain settles.`,
+    );
+  }
 
   const event: IndexedEvent = {
     blockNumber: Number(receipt.blockNumber),
