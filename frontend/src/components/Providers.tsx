@@ -114,6 +114,8 @@ export function Providers({ children }: { children: ReactNode }) {
         metadata,
         features: {
           analytics: false,
+          email: true,
+          socials: ["google"],
         },
       });
       setIsAppKitInitialized(true);
