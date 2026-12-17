@@ -18,6 +18,9 @@ const WARN: Partial<Record<ActionKey, string>> = {
   dispute: "This pauses payment and hands the decision to the arbiter.",
 };
 
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const ACCEPTED_FILE_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/jpg", "text/plain"];
+
 export function DealActions({ deal, token }: { deal: DealView; token: Token }) {
   const { address, isConnected } = useAccount();
   const walletChain = useChainId();
@@ -73,7 +76,7 @@ export function DealActions({ deal, token }: { deal: DealView; token: Token }) {
           {a.key === "markShipped" && a.enabled && !evidence && <p className="text-sm text-steel">Add your shipping document or its fingerprint first.</p>}
         </div>
       ))}
-      {tx.error && <p role="alert" className="rounded-card border border-port bg-port/10 p-3 text-sm text-port">{tx.error}</p>}
+      {tx.error && <p role="alert" className="rounded-card border border-port bg-port/10 p-3 text-sm text-port">{tx.error.message}</p>}
     </div>
   );
 }
@@ -94,7 +97,11 @@ function ActionButton({ a, busy, disabled, confirming, warn, needsConfirm, onAsk
       </div>
     );
   }
-  const label = busy ? (phase === "wallet" ? "Confirm in your wallet…" : "Waiting for the network…") : a.label;
+  let label = a.label;
+  if (busy) {
+    if (phase === "awaiting_wallet") label = "Confirm in your wallet…";
+    else if (phase === "submitted" || phase === "confirming") label = "Waiting for the network…";
+  }
   return (
     <button className={`btn ${a.key === "cancel" ? "btn-ghost" : danger ? "btn-danger" : "btn-primary"} w-full sm:w-auto`}
       disabled={!a.enabled || busy || disabled} onClick={needsConfirm ? onAsk : onGo}>{label}</button>
@@ -105,12 +112,26 @@ function EvidenceInput({ value, onChange }: { value: Hex | null; onChange: (h: H
   const [name, setName] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const [text, setText] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   async function pick(file: File | undefined) {
+    setFileError(null);
     if (!file) return;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    onChange(keccak256(bytes));
-    setName(`${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+    if (file.size === 0) { setFileError("The file is empty. Please choose a non-empty document."); return; }
+    if (file.size > MAX_FILE_SIZE) { setFileError(`File is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum is 10 MB.`); return; }
+    if (!ACCEPTED_FILE_TYPES.includes(file.type)) { setFileError(`Unsupported file type "${file.type}". Use PDF, PNG, JPG, or TXT.`); return; }
+
+    setUploading(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      onChange(keccak256(bytes));
+      setName(`${file.name} (${(file.size / 1024).toFixed(1)} KB)`);
+    } catch {
+      setFileError("Could not read the file. Please try again.");
+    } finally {
+      setUploading(false);
+    }
   }
   return (
     <div className="card p-3">
@@ -118,14 +139,16 @@ function EvidenceInput({ value, onChange }: { value: Hex | null; onChange: (h: H
       <p className="mt-1 text-sm text-steel">Choose your bill of lading or shipping document. Only its fingerprint (a hash) is recorded on-chain. The file never leaves your browser.</p>
       {!manual ? (
         <div className="mt-3">
-          <input type="file" onChange={(e) => void pick(e.target.files?.[0])} className="block w-full text-sm file:mr-3 file:cursor-pointer file:rounded-card file:border file:border-ink file:bg-transparent file:px-3 file:py-2" aria-label="Shipping document" />
-          <button className="mt-2 text-sm underline" onClick={() => { setManual(true); onChange(null); setName(null); }}>I already have a fingerprint (32-byte hash)</button>
+          <input type="file" accept={ACCEPTED_FILE_TYPES.join(",")} onChange={(e) => void pick(e.target.files?.[0])} className="block w-full text-sm file:mr-3 file:cursor-pointer file:rounded-card file:border file:border-ink file:bg-transparent file:px-3 file:py-2" aria-label="Shipping document" />
+          {uploading && <p className="mt-1 text-sm text-steel">Reading file…</p>}
+          {fileError && <p className="mt-1 text-sm text-port" role="alert">{fileError}</p>}
+          <button className="mt-2 text-sm underline" onClick={() => { setManual(true); onChange(null); setName(null); setFileError(null); }}>I already have a fingerprint (32-byte hash)</button>
         </div>
       ) : (
         <div className="mt-3">
           <input className="field hash" placeholder="0x… (64 hex characters)" value={text} aria-label="Evidence hash"
             onChange={(e) => { setText(e.target.value.trim()); onChange(/^0x[0-9a-fA-F]{64}$/.test(e.target.value.trim()) && !/^0x0+$/.test(e.target.value.trim()) ? (e.target.value.trim() as Hex) : null); }} />
-          <button className="mt-2 text-sm underline" onClick={() => { setManual(false); setText(""); onChange(null); }}>Upload a file instead</button>
+          <button className="mt-2 text-sm underline" onClick={() => { setManual(false); setText(""); onChange(null); setFileError(null); }}>Upload a file instead</button>
         </div>
       )}
       {value && <p className="mt-2 text-sm"><span className="text-steel">{name ? `${name} → ` : "Fingerprint: "}</span><span className="hash">{value}</span></p>}

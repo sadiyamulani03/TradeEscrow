@@ -10,6 +10,12 @@ This update makes a small set of targeted changes without changing the contract 
 - Session cookies use `SameSite=Lax` in development and `SameSite=None; Secure` in production to support the cross-site Vercel-to-Render API session.
 - The header has an accessible collapsible mobile navigation. Global mobile styles improve tap targets, input sizing, overflow handling, and reduced-motion behaviour.
 - README and security documentation now describe the current Reown AppKit + SIWE setup and production indexer configuration.
+- RPC failover with exponential backoff: a primary and optional secondary RPC provider (`RPC_URL` / `RPC_URL_FALLBACK`). Transient RPC failures are retried; failover never rewrites indexed history.
+- Cursor-based pagination on `GET /api/deals` (stable, duplicate-free) alongside backward-compatible `offset`-based paging; max page size 100.
+- Deal PDF export via browser print-to-PDF; blockchain-verified fields distinguished from off-chain notes.
+- Email notification interface with a no-op default provider; idempotent, confirmed-events-only delivery. Credentials only from env vars.
+- Transaction state machine (`idle` → `preparing` → `awaiting_wallet` → `submitted` → `confirming` → `confirmed`/`reverted`/`replaced`/`cancelled`/`error`) with plain-language messages for wallet rejection, insufficient balance/gas, wrong network, RPC timeout, and failed receipts. Success is never shown before on-chain confirmation.
+- File upload validation: max 10 MB, allowed types (PDF, PNG, JPG, TXT), read-error handling, loading state, empty-file rejection. Only a Keccak-256 fingerprint is ever recorded on-chain; the file never leaves the browser.
 
 ## Required deployment action
 

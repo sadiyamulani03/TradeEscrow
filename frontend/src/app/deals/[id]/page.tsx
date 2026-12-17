@@ -59,6 +59,13 @@ export default function DealPage() {
   return (
     <div className="space-y-8 fade-up">
       <Link href="/dashboard" className="text-sm text-steel underline">← Your deals</Link>
+      <button
+        className="btn btn-ghost no-print"
+        onClick={() => window.print()}
+        title="Export deal as PDF"
+      >
+        Export as PDF
+      </button>
 
       <header className="flex flex-wrap items-start justify-between gap-6">
         <div>
@@ -75,46 +82,48 @@ export default function DealPage() {
         <div className="pr-2 pt-2"><Stamp status={deal.status} animate={changed} /></div>
       </header>
 
-      {created && deal.status === "Unfunded" && roles.includes("exporter") && <ShareLink id={deal.id} />}
+      <div className="print-section">
+        {created && deal.status === "Unfunded" && roles.includes("exporter") && <ShareLink id={deal.id} />}
 
-      <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr]">
-        <div className="space-y-8">
-          <section className="card glass hover-lift p-5" aria-labelledby="act-h">
-            <h2 id="act-h" className="heading text-lg">What happens next</h2>
-            <div className="mt-4"><DealActions deal={deal} token={{ ...tok, balance: token.balance, allowance: token.allowance }} /></div>
-          </section>
+        <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr]">
+          <div className="space-y-8">
+            <section className="card glass hover-lift p-5" aria-labelledby="act-h">
+              <h2 id="act-h" className="heading text-lg">What happens next</h2>
+              <div className="mt-4"><DealActions deal={deal} token={{ ...tok, balance: token.balance, allowance: token.allowance }} /></div>
+            </section>
 
-          {!created && deal.status === "Unfunded" && roles.includes("exporter") && <ShareLink id={deal.id} />}
+            {!created && deal.status === "Unfunded" && roles.includes("exporter") && <ShareLink id={deal.id} />}
 
-          <section aria-labelledby="hist-h">
-            <h2 id="hist-h" className="heading text-lg">History</h2>
-            <div className="mt-4"><Timeline id={deal.id} tok={tok} /></div>
-          </section>
-        </div>
+            <section aria-labelledby="hist-h">
+              <h2 id="hist-h" className="heading text-lg">History</h2>
+              <div className="mt-4"><Timeline id={deal.id} tok={tok} /></div>
+            </section>
+          </div>
 
-        <div className="space-y-6">
-          <section className="card glass p-5" aria-labelledby="parties-h">
-            <h2 id="parties-h" className="heading text-lg">Parties</h2>
-            <dl className="mt-2 divide-y divide-line">
-              <Party role="exporter" addr={deal.exporter} you={roles.includes("exporter")} />
-              <Party role="importer" addr={deal.importer} you={roles.includes("importer")} />
-              <Party role="arbiter" addr={deal.arbiter} you={roles.includes("arbiter")} />
-            </dl>
-          </section>
+          <div className="space-y-6 print-break">
+            <section className="card glass p-5" aria-labelledby="parties-h">
+              <h2 id="parties-h" className="heading text-lg">Parties</h2>
+              <dl className="mt-2 divide-y divide-line">
+                <Party role="exporter" addr={deal.exporter} you={roles.includes("exporter")} />
+                <Party role="importer" addr={deal.importer} you={roles.includes("importer")} />
+                <Party role="arbiter" addr={deal.arbiter} you={roles.includes("arbiter")} />
+              </dl>
+            </section>
 
-          <section className="card glass p-5" aria-labelledby="terms-h">
-            <h2 id="terms-h" className="heading text-lg">Terms</h2>
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-steel">Ship by</dt><dd>{fmtDateTime(deal.exportDeadline)}</dd>
-              <dt className="text-steel">Inspection window</dt><dd>{dur(deal.disputeWindow)} after shipping</dd>
-              <dt className="text-steel">Fee</dt><dd>{feePct}%, charged to the exporter only on payout. Refunds are free.</dd>
-              {deal.evidenceHash && (<><dt className="text-steel">Shipping proof</dt><dd className="hash">{deal.evidenceHash}</dd></>)}
-              <dt className="text-steel">Contract</dt>
-              <dd>{ESCROW && explorerAddress(ESCROW) ? <a className="underline" href={explorerAddress(ESCROW)!} target="_blank" rel="noreferrer">View on explorer</a> : "–"}</dd>
-            </dl>
-          </section>
+            <section className="card glass p-5" aria-labelledby="terms-h">
+              <h2 id="terms-h" className="heading text-lg">Terms</h2>
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                <dt className="text-steel">Ship by</dt><dd>{fmtDateTime(deal.exportDeadline)}</dd>
+                <dt className="text-steel">Inspection window</dt><dd>{dur(deal.disputeWindow)} after shipping</dd>
+                <dt className="text-steel">Fee</dt><dd>{feePct}%, charged to the exporter only on payout. Refunds are free.</dd>
+                {deal.evidenceHash && (<><dt className="text-steel">Shipping proof</dt><dd className="hash">{deal.evidenceHash}</dd></>)}
+                <dt className="text-steel">Contract</dt>
+                <dd>{ESCROW && explorerAddress(ESCROW) ? <a className="underline" href={explorerAddress(ESCROW)!} target="_blank" rel="noreferrer">View on explorer</a> : "–"}</dd>
+              </dl>
+            </section>
 
-          <Notes deal={deal} isParticipant={roles.length > 0} />
+            <Notes deal={deal} isParticipant={roles.length > 0} />
+          </div>
         </div>
       </div>
     </div>

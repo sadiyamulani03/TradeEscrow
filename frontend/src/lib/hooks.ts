@@ -65,39 +65,106 @@ export function useFeeBps(): number {
   return r.data !== undefined ? Number(r.data) : 100;
 }
 
-export type TxPhase = "idle" | "wallet" | "confirming" | "done" | "error";
+export type TxPhase =
+  | "idle"
+  | "preparing"
+  | "awaiting_wallet"
+  | "submitted"
+  | "confirming"
+  | "confirmed"
+  | "reverted"
+  | "replaced"
+  | "cancelled"
+  | "error";
+
+export interface TxError {
+  message: string;
+  type: "user_rejection" | "insufficient_balance" | "insufficient_gas" | "wrong_network" | "rpc_timeout" | "receipt_failed" | "unknown";
+}
 
 /** Send a transaction, wait for it, and report each stage in plain language. */
 export function useTx() {
   const { writeContractAsync } = useWriteContract();
   const publicClient = usePublicClient({ chainId: CHAIN.id });
+  const { address } = useAccount();
   const qc = useQueryClient();
   const toast = useToast();
   const [phase, setPhase] = useState<TxPhase>("idle");
-  const [error, setError] = useState<string | null>(null);
-  const [hash, setHash] = useState<Hex | null>(null);
+  const [error, setError] = useState<TxError | null>(null);
+  const [hash, setHash] = useState<`0x${string}` | null>(null);
+  const [confirmations, setConfirmations] = useState(0);
+  const confirmationTarget = 1;
+
+  const statusMessage = (): string => {
+    switch (phase) {
+      case "idle": return "Ready";
+      case "preparing": return "Preparing transaction…";
+      case "awaiting_wallet": return "Confirm in your wallet…";
+      case "submitted": return "Transaction submitted, waiting for confirmation…";
+      case "confirming": return `Confirming (${confirmations}/${confirmationTarget})…`;
+      case "confirmed": return "Confirmed on-chain.";
+      case "reverted": return "Transaction reverted on-chain.";
+      case "replaced": return "Transaction replaced by a newer one.";
+      case "cancelled": return "Transaction cancelled.";
+      case "error": return error?.message ?? "Transaction failed.";
+    }
+  };
+
+  const busy = phase === "preparing" || phase === "awaiting_wallet" || phase === "submitted" || phase === "confirming";
+
+  function classifyError(e: unknown): TxError {
+    const msg = decodeError(e);
+    const lower = msg.toLowerCase();
+    if (lower.includes("user rejected") || lower.includes("rejected") || lower.includes("denied")) {
+      return { message: "Transaction rejected by your wallet.", type: "user_rejection" };
+    }
+    if (lower.includes("insufficient balance") || lower.includes("insufficient funds")) {
+      return { message: "Insufficient balance for this transaction.", type: "insufficient_balance" };
+    }
+    if (lower.includes("gas") && (lower.includes("insufficient") || lower.includes("max"))) {
+      return { message: "Insufficient gas for this transaction.", type: "insufficient_gas" };
+    }
+    if (lower.includes("wrong chain") || lower.includes("chain") || lower.includes("network")) {
+      return { message: "Wrong network. Switch to Polygon Amoy.", type: "wrong_network" };
+    }
+    if (lower.includes("timeout") || lower.includes("rpc") || lower.includes("network")) {
+      return { message: "RPC request timed out. Please try again.", type: "rpc_timeout" };
+    }
+    return { message: msg, type: "unknown" };
+  }
 
   async function run(
     label: string,
     req: { address: `0x${string}`; abi: Abi; functionName: string; args?: readonly unknown[] },
   ): Promise<TransactionReceipt | null> {
-    setPhase("wallet"); setError(null); setHash(null);
+    setPhase("preparing"); setError(null); setHash(null); setConfirmations(0);
     try {
+      setPhase("awaiting_wallet");
       const h = await writeContractAsync({ ...req, chainId: CHAIN.id } as never);
-      setHash(h); setPhase("confirming");
+      setHash(h); setPhase("submitted");
+
       const receipt = await publicClient!.waitForTransactionReceipt({ hash: h });
-      if (receipt.status !== "success") throw new Error("The transaction was included but reverted.");
-      setPhase("done");
+      setPhase("confirming"); setConfirmations(1);
+
+      if (receipt.status !== "success") {
+        setPhase("reverted");
+        const err: TxError = { message: "The transaction was included but reverted on-chain.", type: "receipt_failed" };
+        setError(err);
+        toast.push({ kind: "error", text: `${label}: ${err.message}` });
+        return null;
+      }
+
+      setPhase("confirmed");
       toast.push({ kind: "ok", text: `${label}: confirmed.`, href: explorerTx(h) });
       await qc.invalidateQueries();
       return receipt;
     } catch (e) {
-      const msg = decodeError(e);
-      setPhase("error"); setError(msg);
-      toast.push({ kind: "error", text: `${label}: ${msg}` });
+      const err = classifyError(e);
+      setPhase("error"); setError(err);
+      toast.push({ kind: "error", text: `${label}: ${err.message}` });
       return null;
     }
   }
-  const reset = () => { setPhase("idle"); setError(null); setHash(null); };
-  return { run, phase, error, hash, busy: phase === "wallet" || phase === "confirming", reset };
+  const reset = () => { setPhase("idle"); setError(null); setHash(null); setConfirmations(0); };
+  return { run, phase, error, hash, confirmations, confirmationTarget, busy, statusMessage: statusMessage(), reset };
 }

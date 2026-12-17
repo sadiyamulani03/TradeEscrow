@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createSiweMessage } from "viem/siwe";
 import { Indexer } from "../src/indexer.js";
+import { makeNotifier } from "../src/email.js";
 import { buildApp } from "../src/app.js";
 import { Driver, exporter, importer, stranger, startChain, testConfig, createTestDb, type Chain, type accounts } from "./helpers.js";
 
@@ -16,7 +17,7 @@ beforeAll(async () => {
   tdb = await createTestDb();
   const db = tdb.pool;
   const indexer = new Indexer(db, chain.pub, { escrow: chain.escrow, startBlock: chain.startBlock, confirmations: 0, chunk: 100, reorgDepth: 5 });
-  app = await buildApp({ cfg: testConfig(chain, { authRateLimit: 10_000 }), db, client: chain.pub, indexer });
+  app = await buildApp({ cfg: testConfig(chain, { authRateLimit: 10_000 }), db, client: chain.pub, indexer, emailNotifier: makeNotifier(db, null) });
   dealId = await d.open(1_000_00n);
   await indexer.syncOnce();
 });
@@ -48,7 +49,7 @@ describe("Sign-In With Ethereum", () => {
     expect(res.json().address).toBe(exporter.address.toLowerCase());
     const c = res.cookies[0]!;
     expect(c.httpOnly).toBe(true);
-    expect(c.sameSite?.toLowerCase()).toBe("none");
+    expect(c.sameSite?.toLowerCase()).toBe("lax"); // SameSite=Lax in non-production (test/dev), None only in production
     expect(c.secure).toBeUndefined(); // test runs with nodeEnv: "test", not production; Secure is omitted
     expect(c.path).toBe("/");
     expect(res.json().token).toBeUndefined(); // token never exposed to JS

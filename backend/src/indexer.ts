@@ -17,6 +17,10 @@ export interface IndexerStatus {
   lag: number | null;
   running: boolean;
   lastError: string | null;
+  eventsIndexed: number;
+  reorgsDetected: number;
+  rpcFailures: number;
+  lastSyncAt: number | null;
 }
 
 const ser = (v: unknown): string => (typeof v === "bigint" ? v.toString() : String(v));
@@ -27,6 +31,9 @@ export class Indexer {
   private head: number | null = null;
   private last: number | null = null;
   private lastError: string | null = null;
+  private eventsIndexed = 0;
+  private reorgsDetected = 0;
+  private lastSyncAt: number | null = null;
 
   constructor(
     private pool: Pool,
@@ -42,12 +49,17 @@ export class Indexer {
   }
 
   status(): IndexerStatus {
+    const rpc = (this.client as unknown as { rpcMetrics?: () => { primaryFailures: number; fallbackFailures: number; usingFallback: boolean } } | undefined);
     return {
       lastBlock: this.last,
       head: this.head,
       lag: this.head === null || this.last === null ? null : Math.max(0, this.head - this.last),
       running: this.timer !== null,
       lastError: this.lastError,
+      eventsIndexed: this.eventsIndexed,
+      reorgsDetected: this.reorgsDetected,
+      rpcFailures: rpc?.rpcMetrics ? rpc.rpcMetrics().primaryFailures + rpc.rpcMetrics().fallbackFailures : 0,
+      lastSyncAt: this.lastSyncAt,
     };
   }
 
@@ -63,6 +75,7 @@ export class Indexer {
 
     const newLast = Math.max(this.opts.startBlock - 1, last - this.opts.reorgDepth);
     this.log.info({ last, newLast }, "reorg detected, rewinding");
+    this.reorgsDetected++;
     await tx(this.pool, async (c) => {
       const affected = await rows<{ deal_id: string }>(c, "SELECT DISTINCT deal_id FROM events WHERE block_number > ?", [newLast]);
       await exec(c, "DELETE FROM events WHERE block_number > ?", [newLast]);
@@ -135,6 +148,8 @@ export class Indexer {
       from = toBlock + 1;
     }
     this.lastError = null;
+    this.lastSyncAt = Date.now();
+    this.eventsIndexed += total;
     return { from: startedAt, to: Math.max(startedAt - 1, Math.min(safe, this.head)), events: total };
   }
 
