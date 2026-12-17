@@ -86,6 +86,13 @@ describe("config", () => {
     expect(() => loadConfig({ ...base, CHAIN_ID: "424242" } as never)).toThrow(/Unknown CHAIN_ID/);
     expect(() => loadConfig({ ...base, ESCROW_ADDRESS: "0x123" } as never)).toThrow(/Invalid environment/);
   });
+  it("requires the actual deployment block for a deployed production indexer", () => {
+    const production = { ...base, NODE_ENV: "production", CHAIN_ID: "80002" };
+    expect(() => loadConfig(production as never)).toThrow(/START_BLOCK must be set to the actual contract deployment block/);
+
+    const configured = loadConfig({ ...production, START_BLOCK: "55670000" } as never);
+    expect(configured.deployment.startBlock).toBe(55670000);
+  });
   it("applies chain defaults and env overrides", () => {
     const c = loadConfig({ ...base, ESCROW_ADDRESS: `0x${"2".repeat(40)}`, TOKEN_ADDRESS: `0x${"3".repeat(40)}` } as never);
     expect(c.confirmations).toBe(0);
