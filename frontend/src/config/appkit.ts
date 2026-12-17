@@ -18,7 +18,7 @@ export const metadata = {
   // Reown uses this metadata during social/email wallet onboarding. Never send
   // production users through an OAuth flow branded with localhost metadata.
   url: appUrl,
-  icons: [],
+  icons: [`${appUrl}/favicon.svg`],
 };
 
 let wagmiAdapterInstance: WagmiAdapter | null = null;
