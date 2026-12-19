@@ -9,8 +9,12 @@ import type { PublicClient, Abi } from "viem";
 import type { Config } from "./config.js";
 import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
-import { STATUS, serializeDeal, type DealRow } from "./deals.js";
+import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
+import { EmailNotifier } from "./email.js";
+import { backfillDeal } from "./backfill.js";
+import { verifyIdentityToken } from "@privy-io/node";
+import { createRemoteJWKSet } from "jose";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
 
@@ -19,6 +23,7 @@ export interface AppContext {
   db: Pool;
   client: PublicClient;
   indexer: Indexer;
+  emailNotifier: EmailNotifier;
   logger?: boolean | object;
 }
 
@@ -34,6 +39,7 @@ const ListQuery = z.object({
   status: z.enum(STATUS.filter((s) => s !== "None") as unknown as [string, ...string[]]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  cursor: z.string().optional(),
 });
 
 const MetaBody = z.object({
@@ -43,13 +49,17 @@ const MetaBody = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
+const BackfillBody = z.object({
+  txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "Invalid transaction hash").transform((s) => s as `0x${string}`),
+});
+
 const VerifyBody = z.object({
   message: z.string().min(20).max(4000),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/).max(4000),
 });
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
-  const { cfg, db, client, indexer } = ctx;
+  const { cfg, db, client, indexer, emailNotifier } = ctx;
   const app = Fastify({
     logger: ctx.logger ?? (cfg.nodeEnv === "test" ? false : { redact: ["req.headers.cookie", "req.headers.authorization"] }),
     trustProxy: true,
@@ -71,6 +81,12 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   });
 
   const dep = cfg.deployment;
+
+  // Privy JWKS is fetched once at startup when backend verification is configured.
+  let privyJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+  if (cfg.privyJwksUrl) {
+    privyJwks = createRemoteJWKSet(new URL(cfg.privyJwksUrl!));
+  }
 
   // ───────── helpers ─────────
   let decimalsCache: number | null = null;
@@ -125,11 +141,29 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     indexer: indexer.status(),
   }));
 
+  // ───────── targeted deal persistence ─────────
+  // A successful openDeal transaction should be indexed immediately rather than
+  // waiting for the background indexer to catch up with the chain.
+  app.post("/api/deals/backfill", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    if (!dep.deployed) return reply.code(503).send({ error: "Contracts are not deployed on this chain." });
+    const body = BackfillBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid transaction hash" });
+    try {
+      const result = await backfillDeal(db, client, dep.escrow, body.data.txHash);
+      return { ok: true, dealId: result.dealId, inserted: result.inserted };
+    } catch (err) {
+      req.log.warn({ err }, "targeted deal backfill failed");
+      return reply.code(502).send({
+        error: "The transaction is confirmed on-chain, but database synchronization failed. The background indexer will retry.",
+      });
+    }
+  });
+
   // ───────── deals (public chain data) ─────────
   app.get("/api/deals", async (req, reply) => {
     const q = ListQuery.safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "Invalid query", details: q.error.flatten().fieldErrors });
-    const { address, role, status, limit, offset } = q.data;
+    const { address, role, status, limit, offset, cursor } = q.data;
 
     const where: string[] = [];
     const params: (string | number)[] = [];
@@ -142,40 +176,95 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     if (status) { where.push("status = ?"); params.push(status); }
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-    const found = await rows<DealRow>(
-      db, `SELECT * FROM deals ${clause} ORDER BY opened_block DESC, id LIMIT ? OFFSET ?`, [...params, limit, offset],
-    );
+    let nextCursor: string | null = null;
+    let found: DealRow[];
+
+    if (cursor) {
+      let decoded: { openedBlock: number; id: string };
+      try {
+        decoded = JSON.parse(Buffer.from(cursor, "base64").toString("utf8"));
+      } catch {
+        return reply.code(400).send({ error: "Invalid cursor" });
+      }
+      if (typeof decoded.openedBlock !== "number" || typeof decoded.id !== "string") {
+        return reply.code(400).send({ error: "Invalid cursor" });
+      }
+      found = await rows<DealRow>(
+        db,
+        `SELECT * FROM deals ${clause} AND (opened_block < ? OR (opened_block = ? AND id < ?)) ORDER BY opened_block DESC, id LIMIT ?`,
+        [...params, decoded.openedBlock, decoded.openedBlock, decoded.id, limit + 1],
+      );
+      if (found.length > limit) {
+        const last = found.pop()!;
+        nextCursor = Buffer.from(JSON.stringify({ openedBlock: last.opened_block, id: last.id })).toString("base64");
+      }
+    } else {
+      found = await rows<DealRow>(
+        db, `SELECT * FROM deals ${clause} ORDER BY opened_block DESC, id LIMIT ? OFFSET ?`, [...params, limit, offset],
+      );
+    }
+
     const total = Number((await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM deals ${clause}`, params))!.n);
-    return { total, limit, offset, deals: found.map(serializeDeal) };
+    return { total, limit, offset, nextCursor, deals: found.map(serializeDeal) };
   });
 
   app.get("/api/deals/:id", async (req, reply) => {
     const id = dealIdSchema.safeParse((req.params as { id: string }).id);
     if (!id.success) return reply.code(400).send({ error: "Invalid deal id" });
-    const row = await getDealRow(id.data);
-    if (!row) return reply.code(404).send({ error: "Deal not indexed (yet). It may still be waiting for confirmations." });
+    const dealId = id.data;
 
-    const events = await rows<{ block_number: number; log_index: number; tx_hash: string; block_time: number; name: string; args: unknown }>(
-      db, "SELECT block_number, log_index, tx_hash, block_time, name, args FROM events WHERE deal_id = ? ORDER BY block_number, log_index", [id.data],
-    );
-
-    // Cross-check the indexed status against the chain itself.
+    const row = await getDealRow(dealId);
+    let deal: DealRow;
+    let timeline: Array<{ event: string; blockNumber: number; txHash: string; time: number; args: Record<string, string> }>;
     let onChainStatus: string | null = null;
-    try {
-      const d = (await client.readContract({
-        address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [id.data as `0x${string}`],
-      })) as { status: number };
-      onChainStatus = STATUS[Number(d.status)] ?? null;
-    } catch { /* rpc unavailable: report unknown rather than guess */ }
+    let inSync: boolean | null = null;
 
-    return {
-      deal: serializeDeal(row),
-      timeline: events.map((e) => ({
+    if (row) {
+      // Existing database-backed path.
+      const events = await rows<{ block_number: number; log_index: number; tx_hash: string; block_time: number; name: string; args: unknown }>(
+        db, "SELECT block_number, log_index, tx_hash, block_time, name, args FROM events WHERE deal_id = ? ORDER BY block_number, log_index", [dealId],
+      );
+      timeline = events.map((e) => ({
         event: e.name, blockNumber: Number(e.block_number), txHash: e.tx_hash, time: Number(e.block_time),
         args: parseJson<Record<string, string>>(e.args),
-      })),
+      }));
+
+      // Cross-check the indexed status against the chain itself.
+      try {
+        const d = (await client.readContract({
+          address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [dealId as `0x${string}`],
+        })) as { status: number };
+        onChainStatus = STATUS[Number(d.status)] ?? null;
+      } catch { /* rpc unavailable: report unknown rather than guess */ }
+
+      deal = row;
+      inSync = onChainStatus === null ? null : onChainStatus === row.status;
+    } else {
+      // No database row: fall back to the on-chain contract as the source of truth.
+      let d: OnChainDeal;
+      try {
+        d = (await client.readContract({
+          address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [dealId as `0x${string}`],
+        })) as OnChainDeal;
+      } catch {
+        return reply.code(502).send({ error: "Could not read the deal from the network." });
+      }
+
+      onChainStatus = STATUS[Number(d.status)] ?? null;
+      if (!onChainStatus || onChainStatus === "None") {
+        return reply.code(404).send({ error: "Deal not indexed (yet). It may still be waiting for confirmations." });
+      }
+
+      deal = toOnChainDealView(dealId, d);
+      timeline = [];
+      inSync = false;
+    }
+
+    return {
+      deal: serializeDeal(deal),
+      timeline,
       onChainStatus,
-      inSync: onChainStatus === null ? null : onChainStatus === row.status,
+      inSync,
     };
   });
 
@@ -216,7 +305,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       });
       const token = app.jwt.sign({ sub: address });
       reply.setCookie(COOKIE, token, {
-        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600,
+        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: cfg.nodeEnv === "production" ? "none" : "lax", path: "/", maxAge: SESSION_HOURS * 3600,
       });
       return { address };
     } catch (err) {
@@ -237,19 +326,75 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     return { ok: true };
   });
 
+  // ───────── Privy embedded-wallet authentication ─────────
+  // Verifies a Privy identity token issued after Google / email login and binds
+  // the session to the user's verified embedded Ethereum wallet address. The
+  // wallet address is NEVER trusted from the frontend -- it comes from the
+  // Privy-verified identity token.
+  app.post("/api/auth/privy", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    if (!cfg.privyAppId || !privyJwks) {
+      return reply.code(501).send({ error: "Privy backend verification is not configured on the server." });
+    }
+    const body = z.object({ identityToken: z.string().min(1) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid body" });
+    try {
+      const user = await verifyIdentityToken({
+        identity_token: body.data.identityToken,
+        app_id: cfg.privyAppId,
+        verification_key: privyJwks,
+      });
+      // The verified wallet address comes from the user's linked accounts -- it is
+      // never taken from the frontend.
+      const accounts = user.linked_accounts as Array<{ chain_type?: string; address?: string }>;
+      const address = accounts.find((a) => a.chain_type === "ethereum")?.address;
+      if (!address) return reply.code(400).send({ error: "Privy user has no linked Ethereum wallet." });
+      const token = app.jwt.sign({ sub: address.toLowerCase() });
+      reply.setCookie(COOKIE, token, {
+        httpOnly: true, secure: cfg.nodeEnv === "production", sameSite: cfg.nodeEnv === "production" ? "none" : "lax", path: "/", maxAge: SESSION_HOURS * 3600,
+      });
+      return { address, userId: user.id };
+    } catch (err) {
+      req.log.error(err);
+      return reply.code(401).send({ error: "Invalid Privy identity token" });
+    }
+  });
+
   // ───────── private deal notes (participants only) ─────────
   async function participantGuard(req: FastifyRequest, reply: import("fastify").FastifyReply) {
     const user = await currentUser(req);
     if (!user) { reply.code(401).send({ error: "Sign in with your wallet first" }); return null; }
     const id = dealIdSchema.safeParse((req.params as { id: string }).id);
     if (!id.success) { reply.code(400).send({ error: "Invalid deal id" }); return null; }
-    const row = await getDealRow(id.data);
-    if (!row) { reply.code(404).send({ error: "Deal not found" }); return null; }
-    if (![row.exporter, row.importer, row.arbiter].includes(user)) {
+    const dealId = id.data;
+
+    const row = await getDealRow(dealId);
+    let exporter: string, importer: string, arbiter: string;
+
+    if (row) {
+      exporter = row.exporter; importer = row.importer; arbiter = row.arbiter;
+    } else {
+      // No database row: verify the deal exists on-chain and derive participants from the contract.
+      let d: OnChainDeal;
+      try {
+        d = (await client.readContract({
+          address: dep.escrow, abi: escrowAbi as Abi, functionName: "getDeal", args: [dealId as `0x${string}`],
+        })) as OnChainDeal;
+      } catch {
+        return reply.code(502).send({ error: "Could not verify the deal on-chain." });
+      }
+      const status = STATUS[Number(d.status)] ?? null;
+      if (!status || status === "None") {
+        reply.code(404).send({ error: "Deal not found" }); return null;
+      }
+      exporter = d.exporter.toLowerCase(); importer = d.importer.toLowerCase(); arbiter = d.arbiter.toLowerCase();
+    }
+
+    const u = user.toLowerCase();
+    if (![exporter, importer, arbiter].includes(u)) {
       reply.code(403).send({ error: "Only the exporter, importer or arbiter can see these notes" });
       return null;
     }
-    return { user, id: id.data };
+    return { user: u, id: dealId };
   }
 
   app.get("/api/deals/:id/meta", async (req, reply) => {

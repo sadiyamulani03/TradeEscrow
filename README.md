@@ -71,6 +71,8 @@ The backend tests start a real local chain, run complete deals on-chain, and ass
 
 ## Deploy to Polygon Amoy
 
+For a production backend connected to an already-deployed contract, set `START_BLOCK` to the contract’s actual deployment block. The backend now refuses to start a production indexer with `startBlock: 0`, which would otherwise scan unrelated chain history. Do not guess this value; obtain it from the deployment transaction on the chain explorer.
+
 Step by step in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): fund a deployer with test POL, run `npm run deploy:amoy`, put the API on Render and the site on Vercel.
 
 ## Choices worth knowing
@@ -80,9 +82,33 @@ Step by step in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): fund a deployer with t
 - **Truth comes from the chain.** The deal page reads state directly from the contract. The indexer only powers lists, history and totals, and `/api/deals/:id` reports whether it agrees with the chain.
 - **Chain-agnostic.** Switching chain is configuration (`CHAIN_ID`, `deployments/<id>.json`), not code. Amoy, Sepolia, Base Sepolia and local Anvil are wired in.
 
-Signing in: connect any injected wallet (MetaMask, Rabby, …), Coinbase Wallet, WalletConnect (if configured), or **Continue with Google** (if configured) — Google sign-in creates a wallet automatically via [Web3Auth](https://web3auth.io), with no extension needed. See `frontend/.env.example` for the two optional, free setup steps; neither is required for the app to work.
+Signing in: connect an injected wallet (MetaMask, Rabby, …), Coinbase Wallet, or WalletConnect (when configured). Reown AppKit also supports its configured social and email login methods and can create an embedded wallet. Set `NEXT_PUBLIC_REOWN_PROJECT_ID` in the frontend environment to enable AppKit. Wallet-based private-note access is authenticated separately through Sign-In with Ethereum (SIWE).
 
 Documentation: [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [Security](docs/SECURITY.md) · [Limitations](docs/KNOWN-LIMITATIONS.md) · [Deployment](docs/DEPLOYMENT.md) · [Demo script](docs/DEMO.md) · [Pitch notes](docs/PITCH.md)
+
+## Indexer RPC fallback
+
+The backend supports a primary and an optional secondary RPC provider (`RPC_URL` / `RPC_URL_FALLBACK`). If the primary provider fails, the indexer retries with exponential backoff and transparently fails over to the secondary. RPC outages are never mistaken for chain reorganisations: indexed history is only rewritten when a stored block hash actually differs from the chain.
+
+## Cursor-based pagination
+
+`GET /api/deals` supports an opaque `cursor` parameter for stable, duplicate-free pagination alongside the existing `offset`-based mode (kept for backward compatibility). Maximum page size is 100.
+
+## Deal PDF export
+
+Any deal page has an "Export as PDF" button that uses the browser's print-to-PDF. The printed view shows only deal details (parties, amounts, status, deadlines, hashes, settlement) and hides navigation. Blockchain-verified fields are shown alongside off-chain private notes so the distinction is clear on paper.
+
+## Email notifications (optional)
+
+An email notification interface (`backend/src/email.ts`) is wired in. By default a no-op provider is used -- no email is sent. To enable, set `EMAIL_PROVIDER` to `smtp`, `resend` or `sendgrid` plus the matching `SMTP_*` / `RESEND_*` credentials. Notifications are idempotent (recorded per deal + event) and are only dispatched after the corresponding on-chain event is confirmed. Never commit email credentials.
+
+## Transaction state handling
+
+The frontend tracks each transaction through explicit states: `idle`, `preparing`, `awaiting_wallet`, `submitted`, `confirming`, `confirmed`, `reverted`, `replaced`, `cancelled`, `error`. Wallet rejections, insufficient balance/gas, wrong network, RPC timeouts and failed receipts produce plain-language messages. Success is never reported before a transaction is confirmed on-chain.
+
+## Responsive UI
+
+The frontend includes a collapsible mobile navigation and touch-friendly controls. Verify the landing page, dashboard, deal creation form, deal detail page, activity feed, and wallet connection flow at 320px, 375px, 390px, 768px, and desktop widths. Test both light and dark themes and ensure transaction dialogs remain usable on small screens.
 
 ## License
 

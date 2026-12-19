@@ -6,7 +6,7 @@
   - `reentrancy-balance` in `fund`: intentional. The balance-delta check is the fee-on-transfer guard and `fund` is `nonReentrant`.
   - `timestamp`: all windows are at least 5 minutes, so validator timestamp skew of seconds is immaterial.
   - `solc-version 0.8.20`: the listed compiler bugs concern features this code doesn't use. Move to a current 0.8.x before any mainnet deployment.
-- **Backend integration tests (54):** real local chain and a real MySQL 8 server. Full deal flows, reorg recovery, sign-in replay/phishing/wrong-chain/wrong-signer rejection, participant-only access, input validation, injection-style input, CORS, rate limiting, config validation, migrations (including concurrent boot), exact storage of the largest possible token amount, transaction rollback.
+- **Backend integration tests (83):** real local chain and a real MySQL 8 server. Full deal flows, reorg recovery, sign-in replay/phishing/wrong-chain/wrong-signer rejection, participant-only access, input validation, injection-style input, CORS, rate limiting, config validation, migrations (including concurrent boot), exact storage of the largest possible token amount, transaction rollback, indexer restart recovery, duplicate-suppressed backfill.
 - **Dependencies:** `npm audit --omit=dev` reports 0 vulnerabilities at release time.
 
 ## Trust model
@@ -22,11 +22,13 @@
 
 ## Application-layer controls
 - Sign-in messages are bound to the site's domain and chain and use single-use server nonces that expire after 10 minutes.
-- Session cookie is httpOnly, SameSite=Lax, Secure in production. No token is readable by page scripts.
+- Session cookie is httpOnly. It uses SameSite=Lax in development and SameSite=None; Secure in production because the Vercel frontend and Render API are on different sites. No token is readable by page scripts.
 - CORS allow-list, helmet, rate limits (stricter on sign-in), 32 KB body limit, schema validation on every route, and values are always bound as query parameters, never concatenated into SQL (the one interpolated identifier, the role column, comes from a fixed enum).
 - Notes are written with `PUT` + JSON. A cross-site page can't send that without a CORS preflight, which the allow-list rejects. (`logout` is the only cookie-authenticated `POST`.)
 - Private notes are visible only to the deal's three addresses.
 - The frontend bundle contains only public addresses and chain config.
+- RPC failover: a temporary RPC outage is never treated as a chain reorganisation. Indexed history is only rewritten when a stored block hash actually differs from the chain, so an RPC failure can never delete valid indexed data.
+- Email notifications: idempotent (recorded per deal + event), only dispatched after the corresponding on-chain event is confirmed, never send private wallet information. Credentials come only from environment variables (`EMAIL_PROVIDER`, `SMTP_*`, `RESEND_*`); no-op by default so nothing is sent until explicitly configured.
 
 ## Before real money
 Treat this as a checklist, not a claim of readiness:

@@ -3,7 +3,7 @@
   "deployed": true,
   "token": "0x362e7D07DBd944b5D3d96bf7B60Fb8e62E239672",
   "escrow": "0x23f270cd9471Ec47Abe0b1fEc7B86f35d02c7d54",
-  "startBlock": 0,
+  "startBlock": 55342850,
   "explorer": "https://amoy.polygonscan.com",
   "note": "Deployed on Polygon Amoy."
 }

@@ -8,6 +8,7 @@ import { CHAIN, DEPLOYED, ESCROW } from "@/lib/chain";
 import { escrowAbi, useFeeBps, useMounted, useTokenInfo, useTx } from "@/lib/hooks";
 import { formatAmount, parseAmount, shortAddr } from "@/lib/format";
 import { dur } from "@/lib/deal";
+import { api } from "@/lib/api";
 
 const WINDOWS: Array<[string, number]> = [
   ["5 minutes (for demos)", 300], ["1 hour", 3600], ["1 day", 86_400], ["3 days", 259_200], ["7 days", 604_800], ["14 days", 1_209_600], ["30 days", 2_592_000],
@@ -65,7 +66,20 @@ export default function NewDeal() {
     });
     if (!receipt) return;
     const log = parseEventLogs({ abi: escrowAbi, logs: receipt.logs, eventName: "DealOpened" })[0] as unknown as { args: { dealId: Hex } } | undefined;
-    if (log) router.push(`/deals/${log.args.dealId}?created=1`);
+    if (log) {
+      // Persist the DealOpened event immediately. The on-chain transaction remains
+      // authoritative; if the API is temporarily unavailable, still open the deal
+      // page and let the background indexer recover it.
+      try {
+        await api<{ ok: boolean; dealId: string; inserted: boolean }>("/api/deals/backfill", {
+          method: "POST",
+          body: JSON.stringify({ txHash: receipt.transactionHash }),
+        });
+      } catch (error) {
+        console.error("Deal is on-chain; immediate database backfill will be retried by the indexer.", error);
+      }
+      router.push(`/deals/${log.args.dealId}?created=1`);
+    }
   }
 
   return (
@@ -106,10 +120,10 @@ export default function NewDeal() {
 
           {!isConnected && <p className="text-sm text-steel">Sign in with the button at the top right to continue.</p>}
           {wrongChain && <p role="alert" className="text-sm text-port">Switch your wallet to {CHAIN.name} using the banner above.</p>}
-          {tx.error && <p role="alert" className="rounded-card border border-port bg-port/10 p-3 text-sm text-port">{tx.error}</p>}
+          {tx.error && <p role="alert" className="rounded-card border border-port bg-port/10 p-3 text-sm text-port">{tx.error.message}</p>}
 
           <button type="submit" className="btn btn-primary shimmer w-full sm:w-auto" disabled={tx.busy || !isConnected || wrongChain || !DEPLOYED}>
-            {tx.phase === "wallet" ? "Confirm in your wallet…" : tx.phase === "confirming" ? "Opening deal on-chain…" : "Open deal"}
+            {tx.phase === "awaiting_wallet" ? "Confirm in your wallet…" : tx.phase === "confirming" ? "Opening deal on-chain…" : "Open deal"}
           </button>
         </form>
 

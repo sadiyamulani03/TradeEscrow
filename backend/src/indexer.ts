@@ -17,6 +17,10 @@ export interface IndexerStatus {
   lag: number | null;
   running: boolean;
   lastError: string | null;
+  eventsIndexed: number;
+  reorgsDetected: number;
+  rpcFailures: number;
+  lastSyncAt: number | null;
 }
 
 const ser = (v: unknown): string => (typeof v === "bigint" ? v.toString() : String(v));
@@ -27,6 +31,9 @@ export class Indexer {
   private head: number | null = null;
   private last: number | null = null;
   private lastError: string | null = null;
+  private eventsIndexed = 0;
+  private reorgsDetected = 0;
+  private lastSyncAt: number | null = null;
 
   constructor(
     private pool: Pool,
@@ -42,12 +49,17 @@ export class Indexer {
   }
 
   status(): IndexerStatus {
+    const rpc = (this.client as unknown as { rpcMetrics?: () => { primaryFailures: number; fallbackFailures: number; usingFallback: boolean } } | undefined);
     return {
       lastBlock: this.last,
       head: this.head,
       lag: this.head === null || this.last === null ? null : Math.max(0, this.head - this.last),
       running: this.timer !== null,
       lastError: this.lastError,
+      eventsIndexed: this.eventsIndexed,
+      reorgsDetected: this.reorgsDetected,
+      rpcFailures: rpc?.rpcMetrics ? rpc.rpcMetrics().primaryFailures + rpc.rpcMetrics().fallbackFailures : 0,
+      lastSyncAt: this.lastSyncAt,
     };
   }
 
@@ -56,11 +68,14 @@ export class Indexer {
     const last = await this.lastBlock();
     const storedHash = await kvGet(this.pool, "last_hash");
     if (last < this.opts.startBlock || !storedHash) return;
-    const onChain = await this.client.getBlock({ blockNumber: BigInt(last) }).catch(() => null);
-    if (onChain && onChain.hash === storedHash) return;
+    // A temporary RPC failure is not evidence of a chain reorganisation.
+    // Let the polling loop retry instead of deleting valid indexed history.
+    const onChain = await this.client.getBlock({ blockNumber: BigInt(last) });
+    if (onChain.hash === storedHash) return;
 
     const newLast = Math.max(this.opts.startBlock - 1, last - this.opts.reorgDepth);
     this.log.info({ last, newLast }, "reorg detected, rewinding");
+    this.reorgsDetected++;
     await tx(this.pool, async (c) => {
       const affected = await rows<{ deal_id: string }>(c, "SELECT DISTINCT deal_id FROM events WHERE block_number > ?", [newLast]);
       await exec(c, "DELETE FROM events WHERE block_number > ?", [newLast]);
@@ -83,11 +98,11 @@ export class Indexer {
     let total = 0;
     const startedAt = from;
     while (from <= safe) {
-      const to = Math.min(from + this.opts.chunk - 1, safe);
-      const logs = await this.client.getLogs({ address: this.opts.escrow, fromBlock: BigInt(from), toBlock: BigInt(to) });
+      const initialTo = Math.min(from + this.opts.chunk - 1, safe);
+      const { logs, toBlock } = await this.fetchLogsWithRetry(from, initialTo);
       const parsed = parseEventLogs({ abi: escrowAbi as Abi, logs, strict: false });
 
-      const blockNums = [...new Set([...parsed.map((l) => Number(l.blockNumber)), to])];
+      const blockNums = [...new Set([...parsed.map((l) => Number(l.blockNumber)), toBlock])];
       const blocks = new Map<number, { time: number; hash: string }>();
       await Promise.all(
         blockNums.map(async (n) => {
@@ -125,15 +140,99 @@ export class Indexer {
           );
           if (res.affectedRows > 0) await applyEvent(c, ev);
         }
-        await kvSet(c, "last_block", String(to));
-        await kvSet(c, "last_hash", blocks.get(to)!.hash);
+        await kvSet(c, "last_block", String(toBlock));
+        await kvSet(c, "last_hash", blocks.get(toBlock)!.hash);
       });
-      this.last = to;
+      this.last = toBlock;
       total += events.length;
-      from = to + 1;
+      from = toBlock + 1;
     }
     this.lastError = null;
+    this.lastSyncAt = Date.now();
+    this.eventsIndexed += total;
     return { from: startedAt, to: Math.max(startedAt - 1, Math.min(safe, this.head)), events: total };
+  }
+
+  /**
+   * Fetch logs with bounded exponential backoff retries (1s, 2s, 4s).
+   * Before every retry the block height is refreshed and toBlock is recalculated
+   * so the range never exceeds the responding node's safe head.
+   * Returns only on success; throws after all retries are exhausted so the
+   * outer polling handler records the error without advancing the cursor.
+   */
+  private async fetchLogsWithRetry(
+    from: number,
+    initialTo: number,
+  ): Promise<{ logs: Awaited<ReturnType<PublicClient["getLogs"]>>; toBlock: number }> {
+    const backoffMs = [1000, 2000, 4000];
+    let currentTo = initialTo;
+    let lastErr: unknown = null;
+
+    const sanitizeError = (err: unknown): unknown => {
+      if (err instanceof Error) return { name: err.name, message: err.message };
+      return String(err);
+    };
+
+    for (let attempt = 0; attempt <= backoffMs.length; attempt++) {
+      const attemptNum = attempt + 1;
+      try {
+        this.log.info(
+          { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", result: "attempting" },
+          "indexer getLogs attempt",
+        );
+        const logs = await this.client.getLogs({ address: this.opts.escrow, fromBlock: BigInt(from), toBlock: BigInt(currentTo) });
+        this.log.info(
+          { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", result: "success" },
+          "indexer getLogs success",
+        );
+        return { logs, toBlock: currentTo };
+      } catch (err) {
+        lastErr = err;
+        const safeErr = sanitizeError(err);
+        this.log.info(
+          { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", result: "error", error: safeErr },
+          "indexer getLogs attempt failed",
+        );
+        if (attempt === backoffMs.length) {
+          this.log.info(
+            { attempt: "exhausted", fromBlock: from, toBlock: initialTo, phase: "getLogs", error: safeErr },
+            "indexer getLogs retries exhausted",
+          );
+          break;
+        }
+
+        let refreshedHead: number | null = null;
+        let safe: number | null = null;
+        try {
+          const headBig = await this.client.getBlockNumber({ cacheTime: 0 });
+          refreshedHead = Number(headBig);
+          this.head = refreshedHead;
+          safe = refreshedHead - this.opts.confirmations;
+          this.log.info(
+            { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getBlockNumber", refreshedHead, safe, result: "success" },
+            "indexer getBlockNumber refresh success",
+          );
+        } catch (headErr) {
+          this.log.info(
+            { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getBlockNumber", result: "error", error: sanitizeError(headErr) },
+            "indexer getBlockNumber refresh failed",
+          );
+          throw err;
+        }
+
+        if (safe !== null && safe < from) {
+          this.log.info(
+            { attempt: attemptNum, fromBlock: from, toBlock: currentTo, phase: "getLogs", refreshedHead, safe, result: "skipped", reason: "safeHeadBelowFromBlock" },
+            "indexer getLogs range skipped",
+          );
+          throw err;
+        }
+        currentTo = Math.min(from + this.opts.chunk - 1, safe ?? initialTo, initialTo);
+
+        await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
+      }
+    }
+    throw lastErr;
   }
 
   start(intervalMs: number): void {

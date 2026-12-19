@@ -27,6 +27,12 @@
   },
   "overrides": {
     "ws": "^8.23.1",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "decode-uri-component": "^0.5.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@tanstack/query-core": "^5.0.0",
+    "jsdom": "^24.1.3"
   }
 }

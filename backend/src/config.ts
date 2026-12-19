@@ -24,9 +24,11 @@ const EnvSchema = z.object({
   HOST: z.string().default("0.0.0.0"),
   CHAIN_ID: z.coerce.number().int().positive().default(80002),
   RPC_URL: z.string().url().optional(),
+  RPC_URL_FALLBACK: z.string().url().optional(),
   DATABASE_URL: z.string().regex(/^mysql:\/\//, "must be a MySQL URL like mysql://user:password@host:3306/database"),
   DATABASE_SSL: z.enum(["true", "false"]).default("false"),
   DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL: z.enum(["true", "false"]).default("false"),
+  DATABASE_SSL_REJECT_UNAUTHORIZED: z.enum(["true", "false"]).default("true"),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   CORS_ORIGINS: z.string().default("http://localhost:3000"),
   SIWE_DOMAINS: z.string().default("localhost:3000"),
@@ -38,6 +40,18 @@ const EnvSchema = z.object({
   ESCROW_ADDRESS: address.optional(),
   TOKEN_ADDRESS: address.optional(),
   START_BLOCK: z.coerce.number().int().min(0).optional(),
+  // Privy embedded-wallet authentication (server-side only secrets).
+  // Set these in the Privy dashboard (Application → API keys / JWKS).
+  PRIVY_APP_ID: z.string().optional(),
+  PRIVY_JWKS_URL: z.string().url().optional(),
+  EMAIL_PROVIDER: z.enum(["none", "smtp", "resend", "sendgrid"]).default("none"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().email().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM_EMAIL: z.string().email().optional(),
 });
 
 export interface Config {
@@ -46,9 +60,11 @@ export interface Config {
   host: string;
   chain: Chain;
   rpcUrl: string;
+  rpcUrlFallback: string | null;
   databaseUrl: string;
   databaseSsl: boolean;
   databaseAllowPublicKeyRetrieval: boolean;
+  databaseSslRejectUnauthorized: boolean;
   jwtSecret: string;
   corsOrigins: string[];
   siweDomains: string[];
@@ -57,6 +73,16 @@ export interface Config {
   reorgDepth: number;
   pollMs: number;
   authRateLimit: number;
+  privyAppId: string | null;
+  privyJwksUrl: string | null;
+  emailProvider: "none" | "smtp" | "resend" | "sendgrid";
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpUser: string | null;
+  smtpPass: string | null;
+  smtpFrom: string | null;
+  resendApiKey: string | null;
+  resendFromEmail: string | null;
   deployment: Deployment;
 }
 
@@ -102,15 +128,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.START_BLOCK !== undefined) overrides.startBlock = e.START_BLOCK;
   const deployment = loadDeployment(e.CHAIN_ID, overrides);
 
+  // A deployed production indexer must start at the contract's actual
+  // deployment block. Falling back to block zero can trigger an enormous
+  // historical scan and leave the service permanently behind.
+  if (e.NODE_ENV === "production" && deployment.deployed && deployment.startBlock === 0) {
+    throw new Error(
+      "START_BLOCK must be set to the actual contract deployment block in production; refusing to index from block zero.",
+    );
+  }
+
   return {
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
     host: e.HOST,
     chain,
     rpcUrl,
+    rpcUrlFallback: e.RPC_URL_FALLBACK ?? null,
     databaseUrl: e.DATABASE_URL,
     databaseSsl: e.DATABASE_SSL === "true",
     databaseAllowPublicKeyRetrieval: e.DATABASE_ALLOW_PUBLIC_KEY_RETRIEVAL === "true",
+    databaseSslRejectUnauthorized: e.DATABASE_SSL_REJECT_UNAUTHORIZED === "true",
     jwtSecret: e.JWT_SECRET,
     corsOrigins: e.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
     siweDomains: e.SIWE_DOMAINS.split(",").map((s) => s.trim()).filter(Boolean),
@@ -119,6 +156,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     reorgDepth: e.REORG_DEPTH,
     pollMs: e.POLL_MS,
     authRateLimit: e.AUTH_RATE_LIMIT,
+    privyAppId: e.PRIVY_APP_ID ?? null,
+    privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
+    emailProvider: e.EMAIL_PROVIDER ?? "none",
+    smtpHost: e.SMTP_HOST ?? null,
+    smtpPort: e.SMTP_PORT ?? null,
+    smtpUser: e.SMTP_USER ?? null,
+    smtpPass: e.SMTP_PASS ?? null,
+    smtpFrom: e.SMTP_FROM ?? null,
+    resendApiKey: e.RESEND_API_KEY ?? null,
+    resendFromEmail: e.RESEND_FROM_EMAIL ?? null,
     deployment,
   };
 }

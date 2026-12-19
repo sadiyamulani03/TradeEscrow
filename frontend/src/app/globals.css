@@ -157,3 +157,57 @@ body {
 @keyframes float { 0%,100% { transform: translate(0,0) scale(1); } 33% { transform: translate(40px,-30px) scale(1.08); } 66% { transform: translate(-30px,40px) scale(0.95); } }
 
 @media (prefers-reduced-motion: reduce) { .site-bg .blob { animation: none; } .shimmer::after { animation: none; } }
+
+
+/* Responsive and touch-friendly defaults. */
+html { scroll-padding-top: 5.5rem; }
+body { overflow-x: hidden; }
+button, a, input, select, textarea { touch-action: manipulation; }
+img, video, canvas, svg { max-width: 100%; }
+
+@media (max-width: 640px) {
+  body { font-size: 0.9375rem; }
+  main { padding-top: 1.25rem !important; padding-bottom: 2rem !important; }
+  .display { overflow-wrap: anywhere; }
+  .btn { min-height: 2.875rem; padding: 0.75rem 1rem; }
+  .field { min-height: 2.875rem; font-size: 16px; }
+  .card { border-radius: 10px; }
+  .hash { overflow-wrap: anywhere; }
+  .site-bg .blob { filter: blur(64px); opacity: 0.16; }
+  .site-bg .b1 { width: 280px; height: 280px; }
+  .site-bg .b2 { width: 300px; height: 300px; }
+  .site-bg .b3 { width: 240px; height: 240px; }
+}
+
+@media (max-width: 380px) {
+  .display { letter-spacing: -0.035em; }
+  .btn { font-size: 0.875rem; }
+}
+
+@media (hover: none) {
+  .hover-lift:hover, .btn-primary:hover:not(:disabled) { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Print-optimized deal export (PDF via browser "Save as PDF"). */
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { background: #fff !important; color: #111 !important; overflow: visible; }
+  .no-print, header, footer, nav, .toast, .bg-paper, .site-bg { display: none !important; }
+  main { max-width: none; padding: 0 !important; margin: 0 !important; min-height: auto; }
+  .print-section { page-break-inside: avoid; }
+  .print-break { page-break-before: always; }
+  h1, h2, h3 { color: #111 !important; }
+  .hash, .num { color: #111 !important; }
+  a { color: #111 !important; text-decoration: underline; }
+  .btn, input, textarea, select { display: none !important; }
+  .card { border: 1px solid #999; border-radius: 0; box-shadow: none; background: #fff !important; }
+  .text-steel, .text-ink { color: #333 !important; }
+  .border-line { border-color: #999 !important; }
+  .bg-sheet { background: #fff !important; }
+  .text-port { color: #b00020 !important; }
+  .text-teal-deep { color: #0e7c76 !important; }
+}

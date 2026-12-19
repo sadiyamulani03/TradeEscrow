@@ -20,7 +20,7 @@ export function parseDatabaseUrl(url: string) {
  * MySQL 8 connection pool. The database is a CACHE of on-chain events plus a little
  * off-chain data (sign-in nonces, private deal notes): every deal can be rebuilt from the chain.
  */
-export function createPool(url: string, ssl = false, allowPublicKeyRetrieval = false): Pool {
+export function createPool(url: string, ssl = false, allowPublicKeyRetrieval = false, sslRejectUnauthorized = true): Pool {
   const conn = parseDatabaseUrl(url);
   // MySQL 8's default login (caching_sha2_password) needs either TLS or the server's RSA key for a first login.
   // Fetching that key over plain TCP is only safe on this machine, so it is allowed automatically for localhost
@@ -28,7 +28,7 @@ export function createPool(url: string, ssl = false, allowPublicKeyRetrieval = f
   const isLocal = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(conn.host);
   return mysql.createPool({
     ...conn,
-    ssl: ssl ? { rejectUnauthorized: true } : undefined,
+    ssl: ssl ? { rejectUnauthorized: sslRejectUnauthorized } : undefined,
     allowPublicKeyRetrieval: allowPublicKeyRetrieval || (isLocal && !ssl),
     waitForConnections: true,
     connectionLimit: 10,
