@@ -59,15 +59,50 @@ Point MetaMask at `http://127.0.0.1:8545` (chain 31337) and import one of Anvil'
 
 ## Tests
 
+Run the relevant checks from the repository root:
+
 ```bash
-npm run contracts:test        # 45 tests: unit, fuzz, invariant, reentrancy, fee-on-transfer token
-npm run contracts:coverage    # 100% lines / branches / functions on both contracts
-npm test                      # backend (54, needs `anvil` on PATH and MySQL 8) + frontend (17)
+npm run contracts:test
+npm run contracts:coverage
+npm test
 npm run typecheck && npm run build
-npm run smoke                 # post-deploy check against a running site
+npm run smoke
 ```
 
-The backend tests start a real local chain, run complete deals on-chain, and assert what the indexer and API report against a real MySQL 8 server, including a simulated chain reorg and the wallet sign-in flow. Each test file creates and drops its own throwaway database; point `TEST_DATABASE_URL` at a MySQL user that may do so (default `mysql://root:root@127.0.0.1:3306`, which matches `docker-compose.yml`).
+### Recorded contract-test evidence
+
+The execution evidence captured for this project records the following results:
+
+| Test area | Recorded result |
+|---|---|
+| Foundry contract suite | 44 passed, 0 failed, 0 skipped |
+| Fuzz testing | Three displayed fuzz tests completed with 512 runs each |
+| Invariant testing | 128 invariant runs and 8,192 calls; both displayed invariants passed |
+| Line coverage | 90.26% |
+| Statement coverage | 91.56% |
+| Branch coverage | 98.36% |
+| Function coverage | 92.73% |
+
+The test suite total above is the executed result shown in the captured terminal output. Older project documentation referred to 45 tests and 100% coverage; those figures are not the results recorded in this execution evidence. Fuzz runs and invariant calls are additional execution metrics, not extra tests to add to the 44-test total.
+
+Backend and frontend test commands are also provided above. Their results should be reported only with output captured from the exact submitted commit and project directory. A test run from a different working copy is not evidence for this revision.
+
+## Manual workflow verification
+
+The following table records only the manual outcomes supported by the available application screenshots. Items marked **Not verified** require a separate demonstration before they can be reported as passed.
+
+| ID | Scenario | Expected result | Recorded observation |
+|---|---|---|---|
+| T01 | Exporter opens a deal | Deal appears as Unfunded | Deal creation is visible in the transaction history. |
+| T02 | Importer funds the deal | Funds are locked; state becomes Funded | Importer funding and the locked-deal state are visible in the transaction history. |
+| T03 | Exporter marks the deal as shipped | Evidence hash is recorded; state becomes Shipped | Shipment marking and shipping evidence are visible in the deal history. |
+| T04 | Importer approves the goods | Funds are released to the exporter | Approval and the settled/Paid Out state are visible. |
+| T05 | No shipment by the deadline | Importer can reclaim the funds | Not verified in the available screenshot evidence. |
+| T06 | A party raises a dispute | State becomes Disputed | Disputed state is visible in the deployed application. |
+| T07 | Arbiter resolves a 40/60 dispute | Split settlement is recorded | Arbiter resolution and settlement state are visible; the exact 40/60 split is not independently verified. |
+| T08 | Arbiter timeout | 50/50 settlement becomes available | Not verified in the available screenshot evidence. |
+
+These are screenshot-based observations, not a claim that every scenario has been independently re-executed on every deployment. In particular, T05, T07's exact percentage split, and T08 need additional transaction-level evidence before being marked fully verified.
 
 ## Deploy to Polygon Amoy
 
