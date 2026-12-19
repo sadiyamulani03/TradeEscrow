@@ -2,6 +2,8 @@
 
 Non-custodial stablecoin escrow for cross-border trade. An importer's payment is locked in a smart contract and released only when the goods are accepted, refunded if nothing ships, or split by an arbiter if the two sides disagree. No bank and no middleman ever holds the money.
 
+**Maintainer:** [@sadiyamulani03](https://github.com/sadiyamulani03)
+
 **Status:** working prototype for a test network (Polygon Amoy, chain 80002). The token is a mock with no value. The contracts are not audited. See [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
 
 ## How a deal ends
@@ -78,8 +80,8 @@ The execution evidence captured for this project records the following results:
 | Foundry contract suite | 44 passed, 0 failed, 0 skipped |
 | Fuzz testing | Three displayed fuzz tests completed with 512 runs each |
 | Invariant testing | 128 invariant runs and 8,192 calls; both displayed invariants passed |
-| Line coverage | 90.26% |
-| Statement coverage | 91.56% |
+| Line coverage | 90.29% |
+| Statement coverage | 91.58% |
 | Branch coverage | 98.36% |
 | Function coverage | 92.73% |
 
