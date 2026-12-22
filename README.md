@@ -151,61 +151,61 @@ The frontend includes a collapsible mobile navigation and touch-friendly control
 
 ### Project Implementation Screenshots
 
-Chapter 7 — Project Implementation. Captured from the running TradeEscrow prototype (sadiyamulani03/TradeEscrow).
+Screenshots captured from the running TradeEscrow prototype.
 
-1. Figure 7.1 — Landing page  
+1. Figure 1 — Landing page  
    <img src="docs/screenshots/07-implementation/figure-7.1-landing-page.jpg" width="700" alt="TradeEscrow landing page">
 
-2. Figure 7.2 — Exporter dashboard  
+2. Figure 2 — Exporter dashboard  
    <img src="docs/screenshots/07-implementation/figure-7.2-exporter-dashboard.jpg" width="700" alt="Exporter dashboard">
 
-3. Figure 7.3 — Deal creation  
+3. Figure 3 — Deal creation  
    <img src="docs/screenshots/07-implementation/figure-7.3-deal-creation.jpg" width="700" alt="Deal creation form">
 
-4. Figure 7.4 — Funded deal  
+4. Figure 4 — Funded deal  
    <img src="docs/screenshots/07-implementation/figure-7.4-funded-deal.jpg" width="700" alt="Funded deal">
 
-5. Figure 7.5 — Deal details  
+5. Figure 5 — Deal details  
    <img src="docs/screenshots/07-implementation/figure-7.5-deal-details.jpg" width="700" alt="Deal details page">
 
-6. Figure 7.6 — Shipment evidence  
+6. Figure 6 — Shipment evidence  
    <img src="docs/screenshots/07-implementation/figure-7.6-shipment-evidence.jpg" width="700" alt="Shipment evidence upload">
 
-7. Figure 7.7 — Disputed deal  
+7. Figure 7 — Disputed deal  
    <img src="docs/screenshots/07-implementation/figure-7.7-disputed-deal.jpg" width="700" alt="Disputed deal">
 
-8. Figure 7.8 — Settlement  
+8. Figure 8 — Settlement  
    <img src="docs/screenshots/07-implementation/figure-7.8-settlement.jpg" width="700" alt="Deal settlement">
 
-9. Figure 7.9 — Transaction history  
+9. Figure 9 — Transaction history  
    <img src="docs/screenshots/07-implementation/figure-7.9-transaction-history.jpg" width="700" alt="Transaction history">
 
-10. Figure 7.10 — GitHub repository  
+10. Figure 10 — GitHub repository  
     <img src="docs/screenshots/07-implementation/figure-7.10-github-repository.jpg" width="700" alt="TradeEscrow GitHub repository">
 
 ### Software Testing Evidence
 
-Chapter 8 — Software Testing. Captured from the test runs for TradeEscrow (sadiyamulani03/TradeEscrow).
+Screenshots captured from the software testing runs.
 
-1. Figure 8.1 — Coverage  
+1. Figure 1 — Coverage  
    <img src="docs/screenshots/08-testing/figure-8.1-coverage.jpg" width="700" alt="Test coverage report">
 
-2. Figure 8.2 — Foundry fuzz tests  
+2. Figure 2 — Foundry fuzz tests  
    <img src="docs/screenshots/08-testing/figure-8.2-foundry-fuzz-tests.jpg" width="700" alt="Foundry fuzz test output">
 
-3. Figure 8.3 — Invariant tests  
+3. Figure 3 — Invariant tests  
    <img src="docs/screenshots/08-testing/figure-8.3-invariant-tests.jpg" width="700" alt="Invariant test output">
 
-4. Figure 8.4 — Backend test output  
+4. Figure 4 — Backend test output  
    <img src="docs/screenshots/08-testing/figure-8.4-backend-test-output.jpg" width="700" alt="Backend test output">
 
-5. Figure 8.5 — Backend integration output  
+5. Figure 5 — Backend integration output  
    <img src="docs/screenshots/08-testing/figure-8.5-backend-integration-output.jpg" width="700" alt="Backend integration test output">
 
-6. Figure 8.6 — Frontend tests  
+6. Figure 6 — Frontend tests  
    <img src="docs/screenshots/08-testing/figure-8.6-frontend-tests.jpg" width="700" alt="Frontend test output">
 
-7. Figure 8.7 — Typecheck and build  
+7. Figure 7 — Typecheck and build  
    <img src="docs/screenshots/08-testing/figure-8.7-typecheck-build.jpg" width="700" alt="Typecheck and build output">
 
 ## License
