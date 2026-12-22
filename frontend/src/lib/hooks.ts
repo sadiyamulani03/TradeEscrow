@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccount, usePublicClient, useReadContract, useReadContracts, useWriteContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
-import { zeroAddress, type Abi, type Hex, type TransactionReceipt } from "viem";
+import { parseGwei, zeroAddress, type Abi, type Hex, type TransactionReceipt } from "viem";
 import escrowAbiJson from "./abi/TradeEscrow.json";
 import tokenAbiJson from "./abi/MockDDSC.json";
 import { CHAIN, DEPLOYED, ESCROW, TOKEN, explorerTx } from "./chain";
@@ -95,6 +95,37 @@ export function useTx() {
   const [confirmations, setConfirmations] = useState(0);
   const confirmationTarget = 1;
 
+  /**
+   * Polygon Amoy public RPCs may enforce a minimum 25 Gwei priority fee.
+   * Keep a 30 Gwei floor to avoid submitting transactions that are rejected
+   * before they reach the mempool. Derive maxFeePerGas from the live base fee.
+   */
+  async function getFeeOverrides() {
+    if (CHAIN.id !== 80002 || !publicClient) return {};
+
+    const [estimate, block] = await Promise.all([
+      publicClient.estimateFeesPerGas({ type: "eip1559" }).catch(() => null),
+      publicClient.getBlock({ blockTag: "latest" }),
+    ]);
+
+    const minimumPriorityFee = parseGwei("30");
+    const estimatedPriorityFee = estimate?.maxPriorityFeePerGas ?? 0n;
+    const maxPriorityFeePerGas =
+      estimatedPriorityFee > minimumPriorityFee
+        ? estimatedPriorityFee
+        : minimumPriorityFee;
+
+    // EIP-1559 max fee must cover the priority fee plus a buffer for base-fee
+    // movement while the transaction is pending.
+    const baseFeePerGas = block.baseFeePerGas ?? parseGwei("30");
+    const minimumMaxFee = baseFeePerGas * 2n + maxPriorityFeePerGas;
+    const estimatedMaxFee = estimate?.maxFeePerGas ?? 0n;
+    const maxFeePerGas =
+      estimatedMaxFee > minimumMaxFee ? estimatedMaxFee : minimumMaxFee;
+
+    return { maxPriorityFeePerGas, maxFeePerGas };
+  }
+
   const statusMessage = (): string => {
     switch (phase) {
       case "idle": return "Ready";
@@ -121,6 +152,16 @@ export function useTx() {
     if (lower.includes("insufficient balance") || lower.includes("insufficient funds")) {
       return { message: "Insufficient balance for this transaction.", type: "insufficient_balance" };
     }
+    if (
+      lower.includes("gas tip cap") ||
+      lower.includes("gas price below minimum") ||
+      lower.includes("priority fee") && lower.includes("minimum")
+    ) {
+      return {
+        message: "Amoy rejected the transaction fee. The app will use a higher priority fee on the next attempt.",
+        type: "insufficient_gas",
+      };
+    }
     if (lower.includes("gas") && (lower.includes("insufficient") || lower.includes("max"))) {
       return { message: "Insufficient gas for this transaction.", type: "insufficient_gas" };
     }
@@ -140,7 +181,8 @@ export function useTx() {
     setPhase("preparing"); setError(null); setHash(null); setConfirmations(0);
     try {
       setPhase("awaiting_wallet");
-      const h = await writeContractAsync({ ...req, chainId: CHAIN.id } as never);
+      const feeOverrides = await getFeeOverrides();
+      const h = await writeContractAsync({ ...req, ...feeOverrides, chainId: CHAIN.id } as never);
       setHash(h); setPhase("submitted");
 
       const receipt = await publicClient!.waitForTransactionReceipt({ hash: h });
