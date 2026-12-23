@@ -11,7 +11,8 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
-import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, reviewRoleCredential } from "./identity.js";
+import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, registerProofedIdentity, reviewRoleCredential } from "./identity.js";
+import type { IdentityProofingConfig } from "./identity-provider.js";
 import { EmailNotifier } from "./email.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
@@ -424,6 +425,30 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     return { ok: true };
   });
 
+
+
+  app.post("/api/identity/verify", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Sign in with your wallet before verifying identity" });
+    if (!ctx.identityProofing) {
+      return reply.code(503).send({ error: "Identity proofing is not configured. No identity will be issued until a trusted provider is connected." });
+    }
+    const body = z.object({ proof: z.string().min(1).max(8000) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "A valid provider proof is required" });
+    try {
+      const identity = await registerProofedIdentity(db, ctx.identityProofing, { proof: body.data.proof, wallet: user });
+      return reply.code(201).send({ ok: true, identity });
+    } catch (err) {
+      if (err instanceof IdentityError) {
+        const status = err.code === "WALLET_ALREADY_LINKED" ? 409
+          : err.code === "INVALID_WALLET" || err.code === "INVALID_REVIEW" ? 400
+          : 403;
+        return reply.code(status).send({ error: err.message, code: err.code });
+      }
+      req.log.error(err, "trusted identity proof verification failed");
+      return reply.code(502).send({ error: "The identity proof could not be verified" });
+    }
+  });
 
   // ───────── verified identity registry (provider-issued identities only) ─────────
   app.get("/api/identity/me", async (req, reply) => {
