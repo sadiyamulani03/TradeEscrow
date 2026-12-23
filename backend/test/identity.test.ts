@@ -76,4 +76,44 @@ describe("identity registry service", () => {
     await expect(linkVerifiedWallet(db, wallet(1), "not-an-address")).rejects.toMatchObject({ code: "INVALID_WALLET" });
     await expect(linkVerifiedWallet(db, wallet(1), wallet(1))).rejects.toMatchObject({ code: "INVALID_WALLET" });
   });
+  it("allows an independent reviewer to approve a pending role and records an audit event", async () => {
+    const id = await seedIdentity();
+    const created = await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'exporter', 'pending', 'proofing-provider', 1800000000, 1800000000)", [id]);
+    const result = await reviewRoleCredential(db, {
+      credentialId: Number(created.insertId), reviewerWallet: wallet(9), decision: "approved",
+      reason: "Provider evidence independently checked.", expiresAt: 1_900_000_000, now: 1_800_000_100,
+    });
+    expect(result).toMatchObject({ status: "approved", reviewedAt: 1_800_000_100 });
+    const credential = await one<{ status: string; reviewed_by: string; expires_at: number }>(db, "SELECT status, reviewed_by, expires_at FROM identity_role_credentials WHERE id = ?", [created.insertId]);
+    expect(credential).toMatchObject({ status: "approved", reviewed_by: wallet(9), expires_at: 1_900_000_000 });
+    const audit = await one<{ reviewer_wallet: string; from_status: string; to_status: string; reason: string }>(db, "SELECT reviewer_wallet, from_status, to_status, reason FROM identity_role_review_events WHERE credential_id = ?", [created.insertId]);
+    expect(audit).toMatchObject({ reviewer_wallet: wallet(9), from_status: "pending", to_status: "approved", reason: "Provider evidence independently checked." });
+  });
+
+  it("prevents a person from reviewing their own role credential", async () => {
+    const id = await seedIdentity();
+    const created = await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'arbiter', 'pending', 'proofing-provider', 1800000000, 1800000000)", [id]);
+    await expect(reviewRoleCredential(db, {
+      credentialId: Number(created.insertId), reviewerWallet: wallet(1), decision: "rejected",
+      reason: "Insufficient independent evidence.", now: 1_800_000_100,
+    })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("requires a future expiry for approval and prevents reviewing a credential twice", async () => {
+    const id = await seedIdentity();
+    const created = await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'importer', 'pending', 'proofing-provider', 1800000000, 1800000000)", [id]);
+    await expect(reviewRoleCredential(db, {
+      credentialId: Number(created.insertId), reviewerWallet: wallet(9), decision: "approved",
+      reason: "Evidence checked by independent reviewer.", expiresAt: 1_800_000_000, now: 1_800_000_100,
+    })).rejects.toMatchObject({ code: "INVALID_REVIEW" });
+    await reviewRoleCredential(db, {
+      credentialId: Number(created.insertId), reviewerWallet: wallet(9), decision: "rejected",
+      reason: "Evidence did not meet the published criteria.", now: 1_800_000_100,
+    });
+    await expect(reviewRoleCredential(db, {
+      credentialId: Number(created.insertId), reviewerWallet: wallet(9), decision: "approved",
+      reason: "Reconsidered after new evidence.", expiresAt: 1_900_000_000, now: 1_800_000_200,
+    })).rejects.toMatchObject({ code: "NOT_VERIFIED" });
+  });
+
 });
