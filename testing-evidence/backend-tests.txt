@@ -1,0 +1,184 @@
+npm notice run backend@1.0.0 test
+npm notice run vitest run
+
+ RUN  v3.2.7 /mnt/d/SY/Sem3/PoE/tradeescrow-improved/tradeescrow-dapp/backend
+
+ ❯ test/db.test.ts (16 tests | 16 skipped) 703ms
+   ↓ MySQL schema and migrations > is running on MySQL 8
+   ↓ MySQL schema and migrations > created every table with the expected columns
+   ↓ MySQL schema and migrations > migrations are idempotent and recorded
+   ↓ MySQL schema and migrations > concurrent migration runs on a fresh database are safe (named lock)
+   ↓ MySQL schema and migrations > committed db/schema.sql matches migrations.ts (no drift)
+   ↓ first login of a brand-new MySQL user (caching_sha2_password) > works against localhost with no TLS (regression: this failed on a fresh docker-compose database)
+   ↓ exact money storage > stores and returns the largest possible uint96 amount without rounding
+   ↓ exact money storage > sums are computed exactly by MySQL
+   ↓ event application > walks a deal through its whole life and stores settlement as JSON
+   ↓ event application > rejects a status that is not in the ENUM (database-level guard)
+   ↓ event application > rebuildDeals re-derives a deal identically from stored events
+   ↓ event application > a duplicate event (same block + log index) is ignored, not applied twice
+   ↓ transactions > roll back every statement when one fails
+   ↓ transactions > commit makes all statements visible together
+   ↓ sign-in nonces > are unique, expire, and old ones are purged
+   ↓ SQL injection resistance > treats hostile text as data everywhere values are bound
+ ❯ test/backfill.test.ts (7 tests | 7 skipped) 1098ms
+   ↓ backfillDeal > valid event backfill indexes a DealOpened event into the deals table
+   ↓ backfillDeal > duplicate execution is idempotent (no duplicate deals or events)
+   ↓ backfillDeal > invalid transaction hash throws
+   ↓ backfillDeal > wrong contract address throws
+   ↓ backfillDeal > missing DealOpened event throws (transaction to escrow without DealOpened)
+   ↓ backfillDeal > subsequent normal indexer processing is compatible (no duplicates)
+   ↓ backfillDeal > re-running backfill after indexer sync is still idempotent
+ ❯ test/indexer.test.ts (16 tests | 16 skipped) 885ms
+   ↓ indexer + API against a real chain > indexes the happy path: open → fund → ship → approve
+   ↓ indexer + API against a real chain > indexes a dispute resolved pro-rata by the arbiter
+   ↓ indexer + API against a real chain > indexes arbiter-timeout 50/50, reclaim, claim-after-window and cancel
+   ↓ indexer + API against a real chain > is idempotent: syncing again changes nothing
+   ↓ indexer + API against a real chain > lists by wallet and role, filters by status, paginates
+   ↓ indexer + API against a real chain > reports stats that add up
+   ↓ indexer + API against a real chain > exposes public chain config
+   ↓ indexer + API against a real chain > recovers from a chain reorg (snapshot revert) by rewinding and re-indexing
+   ↓ indexer + API against a real chain > readiness reports healthy once synced
+   ↓ indexer RPC retry behavior > succeeds on first getLogs attempt (no retries needed)
+   ↓ indexer RPC retry behavior > retries after transient header not found and succeeds
+   ↓ indexer RPC retry behavior > throws when all retries are exhausted
+   ↓ indexer RPC retry behavior > stops safely when refreshed safe head is below fromBlock
+   ↓ indexer RPC retry behavior > recalculates toBlock when head changes between attempts
+   ↓ indexer RPC retry behavior > does not advance cursor after a failed chunk
+   ↓ indexer RPC retry behavior > persists only the reduced toBlock when retry shrinks the range (no skipped blocks)
+ ❯ test/auth.test.ts (12 tests | 12 skipped) 879ms
+   ↓ Sign-In With Ethereum > signs in an EOA and sets an httpOnly session cookie
+   ↓ Sign-In With Ethereum > /me reflects the session and logout clears it
+   ↓ Sign-In With Ethereum > rejects a replayed nonce
+   ↓ Sign-In With Ethereum > rejects a nonce the server never issued
+   ↓ Sign-In With Ethereum > rejects a message for another site (phishing) or another chain
+   ↓ Sign-In With Ethereum > rejects a signature made by a different wallet
+   ↓ Sign-In With Ethereum > rejects garbage and oversized bodies
+   ↓ Sign-In With Ethereum > rejects a forged session cookie
+   ↓ private deal notes: participants only > requires sign-in
+   ↓ private deal notes: participants only > blocks wallets that are not part of the deal
+   ↓ private deal notes: participants only > lets the exporter write and the importer read
+   ↓ private deal notes: participants only > validates note size and 404s unknown deals
+ ❯ test/validation.test.ts (17 tests | 17 skipped) 800ms
+   ↓ input validation > GET /api/deals/not-a-deal-id → 400
+   ↓ input validation > GET /api/deals/0x1234 → 400
+   ↓ input validation > GET /api/deals/0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd → 404
+   ↓ input validation > GET /api/deals?address=0xnope → 400
+   ↓ input validation > GET /api/deals?role=exporter → 400
+   ↓ input validation > GET /api/deals?address=0x1111111111111111111111111111111111111111&status=Banana → 400
+   ↓ input validation > GET /api/deals?limit=9999 → 400
+   ↓ input validation > GET /api/deals?offset=-1 → 400
+   ↓ input validation > is safe against SQL-injection style input
+   ↓ input validation > sets security headers and a locked-down CORS policy
+   ↓ input validation > rate limits sign-in attempts
+   ↓ degraded mode when contracts are not deployed > /ready says why, and /api/config reports deployed:false
+   ↓ config > refuses to start with a short JWT secret
+   ↓ config > requires a MySQL database URL (no other database is accepted)
+   ↓ config > refuses an unknown chain and a malformed address
+   ↓ config > applies chain defaults and env overrides
+   ↓ config > any viem-known EVM chain works with no code change (chain-agnostic)
+ ❯ test/onchain-fallback.test.ts (11 tests | 11 skipped) 465ms
+   ↓ GET /api/deals/:id on-chain fallback > deal exists in DB: existing behavior unchanged
+   ↓ GET /api/deals/:id on-chain fallback > deal missing in DB but exists on-chain: returns synthesized deal data
+   ↓ GET /api/deals/:id on-chain fallback > deal missing both in DB and on-chain: returns 404
+   ↓ participantGuard on-chain fallback (private notes) > unauthenticated caller is rejected
+   ↓ participantGuard on-chain fallback (private notes) > unrelated wallet is rejected (403)
+   ↓ participantGuard on-chain fallback (private notes) > authorized exporter can access and update notes without a DB deal row
+   ↓ participantGuard on-chain fallback (private notes) > authorized importer can access and update notes without a DB deal row
+   ↓ participantGuard on-chain fallback (private notes) > authorized arbiter can access notes without a DB deal row
+   ↓ participantGuard on-chain fallback (private notes) > invalid deal id returns 400
+   ↓ on-chain read failure is a safe server error > GET /api/deals/:id returns 502 when the chain is unreadable (no DB row)
+   ↓ on-chain read failure is a safe server error > participantGuard returns 502, not an authorization bypass, when the chain is unreadable
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/auth.test.ts [ test/auth.test.ts ]
+Error: Access denied for user 'root'@'localhost'
+ ❯ createTestDb test/helpers.ts:147:29
+    145|   const base = (process.env.TEST_DATABASE_URL ?? "mysql://root:root@12…
+    146|   const name = `te_test_${process.pid}_${Math.random().toString(36).sl…
+    147|   const admin = await mysql.createConnection({ ...parseDatabaseUrl(bas…
+       |                             ^
+    148|   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4…
+    149|   const pool = createPool(`${base}/${name}`);
+ ❯ test/auth.test.ts:16:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  test/backfill.test.ts [ test/backfill.test.ts ]
+Error: Access denied for user 'root'@'localhost'
+ ❯ createTestDb test/helpers.ts:147:29
+    145|   const base = (process.env.TEST_DATABASE_URL ?? "mysql://root:root@12…
+    146|   const name = `te_test_${process.pid}_${Math.random().toString(36).sl…
+    147|   const admin = await mysql.createConnection({ ...parseDatabaseUrl(bas…
+       |                             ^
+    148|   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4…
+    149|   const pool = createPool(`${base}/${name}`);
+ ❯ test/backfill.test.ts:52:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  test/db.test.ts [ test/db.test.ts ]
+Error: Access denied for user 'root'@'localhost'
+ ❯ createTestDb test/helpers.ts:147:29
+    145|   const base = (process.env.TEST_DATABASE_URL ?? "mysql://root:root@12…
+    146|   const name = `te_test_${process.pid}_${Math.random().toString(36).sl…
+    147|   const admin = await mysql.createConnection({ ...parseDatabaseUrl(bas…
+       |                             ^
+    148|   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4…
+    149|   const pool = createPool(`${base}/${name}`);
+ ❯ test/db.test.ts:13:37
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  test/indexer.test.ts [ test/indexer.test.ts ]
+Error: Access denied for user 'root'@'localhost'
+ ❯ createTestDb test/helpers.ts:147:29
+    145|   const base = (process.env.TEST_DATABASE_URL ?? "mysql://root:root@12…
+    146|   const name = `te_test_${process.pid}_${Math.random().toString(36).sl…
+    147|   const admin = await mysql.createConnection({ ...parseDatabaseUrl(bas…
+       |                             ^
+    148|   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4…
+    149|   const pool = createPool(`${base}/${name}`);
+ ❯ test/indexer.test.ts:18:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  test/onchain-fallback.test.ts [ test/onchain-fallback.test.ts ]
+Error: Access denied for user 'root'@'localhost'
+ ❯ createTestDb test/helpers.ts:147:29
+    145|   const base = (process.env.TEST_DATABASE_URL ?? "mysql://root:root@12…
+    146|   const name = `te_test_${process.pid}_${Math.random().toString(36).sl…
+    147|   const admin = await mysql.createConnection({ ...parseDatabaseUrl(bas…
+       |                             ^
+    148|   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4…
+    149|   const pool = createPool(`${base}/${name}`);
+ ❯ test/onchain-fallback.test.ts:49:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  test/validation.test.ts [ test/validation.test.ts ]
+Error: Access denied for user 'root'@'localhost'
+ ❯ createTestDb test/helpers.ts:147:29
+    145|   const base = (process.env.TEST_DATABASE_URL ?? "mysql://root:root@12…
+    146|   const name = `te_test_${process.pid}_${Math.random().toString(36).sl…
+    147|   const admin = await mysql.createConnection({ ...parseDatabaseUrl(bas…
+       |                             ^
+    148|   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4…
+    149|   const pool = createPool(`${base}/${name}`);
+ ❯ test/validation.test.ts:15:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  6 failed (6)
+      Tests  79 skipped (79)
+   Start at  07:18:52
+   Duration  68.16s (transform 3.84s, setup 0ms, collect 309.48s, tests 4.83s, environment 2ms, prepare 13.45s)
+
+npm error Lifecycle script `test` failed with error:
+npm error code 1
+npm error path /mnt/d/SY/Sem3/PoE/tradeescrow-improved/tradeescrow-dapp/backend
+npm error workspace backend@1.0.0
+npm error location /mnt/d/SY/Sem3/PoE/tradeescrow-improved/tradeescrow-dapp/backend
+npm error command failed
+npm error command sh -c vitest run

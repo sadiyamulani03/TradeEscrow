@@ -1,0 +1,127 @@
+No files changed, compilation skipped
+
+Ran 2 tests for test/TradeEscrow.t.sol:TradeEscrowHostileTokenTest
+[PASS] test_feeOnTransferTokenRejected() (gas: 2942689)
+[PASS] test_reentrancyBlocked() (gas: 3231872)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 176.52ms (949.88µs CPU time)
+
+Ran 41 tests for test/TradeEscrow.t.sol:TradeEscrowTest
+[PASS] testFuzz_approve_conservesFunds(uint96,uint16) (runs: 512, μ: 643167, ~: 648946)
+Logs:
+  Bound result 37593543950335
+  Bound result 240
+
+[PASS] testFuzz_resolve_conservesFunds(uint96,uint16,uint16) (runs: 512, μ: 747871, ~: 758475)
+Logs:
+  Bound result 14616197
+  Bound result 5529
+  Bound result 0
+
+[PASS] testFuzz_strangerCanNeverMoveFunds(address) (runs: 512, μ: 468598, ~: 468598)
+[PASS] test_approve_guards() (gas: 470923)
+[PASS] test_approve_paysExporterImmediatelyMinusFee() (gas: 401007)
+[PASS] test_approve_zeroFee() (gas: 365850)
+[PASS] test_cancel_byEitherParty() (gas: 191761)
+[PASS] test_cancel_fundedReverts() (gas: 219150)
+[PASS] test_claimAfterWindow_notShippedReverts() (gas: 222217)
+[PASS] test_claimAfterWindow_silentImporter() (gas: 441179)
+[PASS] test_constructor_guards() (gas: 846934)
+[PASS] test_dispute_afterWindowReverts_boundaryInclusive() (gas: 555274)
+[PASS] test_dispute_byParties_withinWindow() (gas: 350455)
+[PASS] test_dispute_wrongStatus() (gas: 219298)
+[PASS] test_feeChange_doesNotAffectExistingDeals() (gas: 388854)
+[PASS] test_fund_afterDeadlineReverts() (gas: 148545)
+[PASS] test_fund_locksTokens() (gas: 220343)
+[PASS] test_fund_onlyImporter() (gas: 147583)
+[PASS] test_fund_twiceReverts() (gas: 222214)
+[PASS] test_fund_unknownDeal() (gas: 39571)
+[PASS] test_markShipped_guards() (gas: 305558)
+[PASS] test_markShipped_storesEvidence() (gas: 268654)
+[PASS] test_mockToken() (gas: 58160)
+[PASS] test_oddAmount_noDustStranded() (gas: 402981)
+[PASS] test_openDeal_cancelledDoesNotBurnTermsForever() (gas: 281440)
+[PASS] test_openDeal_duplicateReverts_butSaltAllowsReuse() (gas: 264473)
+[PASS] test_openDeal_invalidParams() (gas: 338300)
+[PASS] test_openDeal_storesTermsAndEmits() (gas: 159711)
+[PASS] test_ownerCannotTouchFunds() (gas: 250830)
+[PASS] test_pause_blocksOnlyNewDeals() (gas: 568452)
+[PASS] test_reclaim_afterDeadline_fullRefundNoFee() (gas: 360806)
+[PASS] test_reclaim_shippedDealReverts() (gas: 283080)
+[PASS] test_resolveTimeout_fiftyFifty() (gas: 493286)
+[PASS] test_resolveTimeout_wrongStatus() (gas: 281739)
+[PASS] test_resolve_fullToExporter_chargesFee() (gas: 406406)
+[PASS] test_resolve_fullToImporter() (gas: 411201)
+[PASS] test_resolve_guards() (gas: 388820)
+[PASS] test_resolve_notDisputedReverts() (gas: 284651)
+[PASS] test_resolve_proRataSplit() (gas: 460509)
+[PASS] test_setFee_cappedAndOwnerOnly() (gas: 62232)
+[PASS] test_setTreasury() (gas: 75924)
+Suite result: ok. 41 passed; 0 failed; 0 skipped; finished in 256.30ms (443.71ms CPU time)
+
+Ran 1 test for test/TradeEscrow.invariant.t.sol:TradeEscrowInvariantTest
+[PASS]
+TradeEscrowInvariantTest invariants:
+[PASS] invariant_balanceEqualsLockedDeals
+[PASS] invariant_terminalStatesAreFinal
+ TradeEscrowInvariantTest invariants (runs: 128, calls: 8192, reverts: 0)
+
+╭----------+----------+-------+---------+----------╮
+| Contract | Selector | Calls | Reverts | Discards |
++==================================================+
+| Handler  | approve  | 733   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | cancel   | 753   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | claim    | 708   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | dispute  | 726   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | fund     | 769   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | open     | 734   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | reclaim  | 776   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | resolve  | 715   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | ship     | 786   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | timeout  | 715   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | warp     | 777   | 0       | 0        |
+╰----------+----------+-------+---------+----------╯
+
+Logs:
+  Bound result 300
+  Bound result 172800
+  Bound result 667
+  Bound result 5000
+  Bound result 1
+  Bound result 99
+  Bound result 950335
+  Bound result 950335
+  Bound result 1978
+  Bound result 121600
+  Bound result 7996
+  Bound result 172800
+  Bound result 10
+  Bound result 26
+  Bound result 10
+  Bound result 99
+  Bound result 969
+  Bound result 0
+  Bound result 123
+  Bound result 950335
+  Bound result 950335
+  Bound result 123
+  Bound result 240
+  Bound result 300
+  Bound result 3600
+  Bound result 10
+  Bound result 950335
+  Bound result 100
+  Bound result 950335
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 1.92s (1.92s CPU time)
+
+Ran 3 test suites in 1.93s (2.35s CPU time): 44 tests passed, 0 failed, 0 skipped (44 total tests)

@@ -1,0 +1,108 @@
+Warning: optimizer settings and `viaIR` have been disabled for accurate coverage reports.
+If you encounter "stack too deep" errors, consider using `--ir-minimum` which enables `viaIR` with minimum optimization resolving most of the errors.
+See more: https://book.getfoundry.sh/guides/best-practices/stack-too-deep
+No files changed, compilation skipped
+Analysing contracts...
+Running tests...
+
+Ran 2 tests for test/TradeEscrow.t.sol:TradeEscrowHostileTokenTest
+[PASS] test_feeOnTransferTokenRejected() (gas: 4914462)
+[PASS] test_reentrancyBlocked() (gas: 5305285)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 289.38ms (6.50ms CPU time)
+
+Ran 41 tests for test/TradeEscrow.t.sol:TradeEscrowTest
+[PASS] testFuzz_approve_conservesFunds(uint96,uint16) (runs: 512, μ: 722317, ~: 726937)
+[PASS] testFuzz_resolve_conservesFunds(uint96,uint16,uint16) (runs: 512, μ: 834273, ~: 843353)
+[PASS] testFuzz_strangerCanNeverMoveFunds(address) (runs: 512, μ: 485024, ~: 485024)
+[PASS] test_approve_guards() (gas: 490243)
+[PASS] test_approve_paysExporterImmediatelyMinusFee() (gas: 424140)
+[PASS] test_approve_zeroFee() (gas: 382576)
+[PASS] test_cancel_byEitherParty() (gas: 202981)
+[PASS] test_cancel_fundedReverts() (gas: 230069)
+[PASS] test_claimAfterWindow_notShippedReverts() (gas: 233306)
+[PASS] test_claimAfterWindow_silentImporter() (gas: 464593)
+[PASS] test_constructor_guards() (gas: 1164898)
+[PASS] test_dispute_afterWindowReverts_boundaryInclusive() (gas: 583461)
+[PASS] test_dispute_byParties_withinWindow() (gas: 371929)
+[PASS] test_dispute_wrongStatus() (gas: 230236)
+[PASS] test_feeChange_doesNotAffectExistingDeals() (gas: 406193)
+[PASS] test_fund_afterDeadlineReverts() (gas: 155209)
+[PASS] test_fund_locksTokens() (gas: 235565)
+[PASS] test_fund_onlyImporter() (gas: 153706)
+[PASS] test_fund_twiceReverts() (gas: 233124)
+[PASS] test_fund_unknownDeal() (gas: 40292)
+[PASS] test_markShipped_guards() (gas: 320278)
+[PASS] test_markShipped_storesEvidence() (gas: 284941)
+[PASS] test_mockToken() (gas: 60551)
+[PASS] test_oddAmount_noDustStranded() (gas: 422908)
+[PASS] test_openDeal_cancelledDoesNotBurnTermsForever() (gas: 295991)
+[PASS] test_openDeal_duplicateReverts_butSaltAllowsReuse() (gas: 282269)
+[PASS] test_openDeal_invalidParams() (gas: 358464)
+[PASS] test_openDeal_storesTermsAndEmits() (gas: 174459)
+[PASS] test_ownerCannotTouchFunds() (gas: 266116)
+[PASS] test_pause_blocksOnlyNewDeals() (gas: 596452)
+[PASS] test_reclaim_afterDeadline_fullRefundNoFee() (gas: 381798)
+[PASS] test_reclaim_shippedDealReverts() (gas: 295978)
+[PASS] test_resolveTimeout_fiftyFifty() (gas: 518021)
+[PASS] test_resolveTimeout_wrongStatus() (gas: 294050)
+[PASS] test_resolve_fullToExporter_chargesFee() (gas: 426213)
+[PASS] test_resolve_fullToImporter() (gas: 435214)
+[PASS] test_resolve_guards() (gas: 405189)
+[PASS] test_resolve_notDisputedReverts() (gas: 297468)
+[PASS] test_resolve_proRataSplit() (gas: 484627)
+[PASS] test_setFee_cappedAndOwnerOnly() (gas: 64301)
+[PASS] test_setTreasury() (gas: 77936)
+Suite result: ok. 41 passed; 0 failed; 0 skipped; finished in 447.92ms (763.62ms CPU time)
+
+Ran 1 test for test/TradeEscrow.invariant.t.sol:TradeEscrowInvariantTest
+[PASS]
+TradeEscrowInvariantTest invariants:
+[PASS] invariant_balanceEqualsLockedDeals
+[PASS] invariant_terminalStatesAreFinal
+ TradeEscrowInvariantTest invariants (runs: 128, calls: 8192, reverts: 0)
+
+╭----------+----------+-------+---------+----------╮
+| Contract | Selector | Calls | Reverts | Discards |
++==================================================+
+| Handler  | approve  | 762   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | cancel   | 759   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | claim    | 732   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | dispute  | 738   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | fund     | 684   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | open     | 771   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | reclaim  | 713   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | resolve  | 757   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | ship     | 762   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | timeout  | 745   | 0       | 0        |
+|----------+----------+-------+---------+----------|
+| Handler  | warp     | 769   | 0       | 0        |
+╰----------+----------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 11.57s (11.56s CPU time)
+
+Ran 3 test suites in 11.57s (12.30s CPU time): 44 tests passed, 0 failed, 0 skipped (44 total tests)
+
+╭----------------------------------+-------------------+-------------------+-----------------+-----------------╮
+| File                             | % Lines           | % Statements      | % Branches      | % Funcs         |
++==============================================================================================================+
+| script/Deploy.s.sol              | 0.00% (0/16)      | 0.00% (0/19)      | 0.00% (0/1)     | 0.00% (0/1)     |
+|----------------------------------+-------------------+-------------------+-----------------+-----------------|
+| src/MockDDSC.sol                 | 100.00% (6/6)     | 100.00% (4/4)     | 100.00% (1/1)   | 100.00% (3/3)   |
+|----------------------------------+-------------------+-------------------+-----------------+-----------------|
+| src/TradeEscrow.sol              | 100.00% (119/119) | 100.00% (178/178) | 100.00% (37/37) | 100.00% (21/21) |
+|----------------------------------+-------------------+-------------------+-----------------+-----------------|
+| test/TradeEscrow.invariant.t.sol | 95.00% (19/20)    | 97.87% (46/47)    | 100.00% (21/21) | 92.86% (13/14)  |
+|----------------------------------+-------------------+-------------------+-----------------+-----------------|
+| test/TradeEscrow.t.sol           | 93.33% (42/45)    | 89.19% (33/37)    | 100.00% (1/1)   | 87.50% (14/16)  |
+|----------------------------------+-------------------+-------------------+-----------------+-----------------|
+| Total                            | 90.29% (186/206)  | 91.58% (261/285)  | 98.36% (60/61)  | 92.73% (51/55)  |
+╰----------------------------------+-------------------+-------------------+-----------------+-----------------╯
