@@ -125,18 +125,18 @@ export default function Dashboard() {
             const other = roles.includes("exporter") ? d.importer : d.exporter;
             return (
               <li key={d.id}>
-                <Link href={`/deals/${d.id}`} className="grid items-center gap-x-4 gap-y-1 rounded-card py-4 transition-colors hover:bg-sheet/60 sm:grid-cols-[7rem_1fr_9rem_9rem_8rem] sm:px-2">
+                <Link href={`/deals/${d.id}`} className="grid items-start gap-x-4 gap-y-2 rounded-card py-4 transition-colors hover:bg-sheet/60 sm:items-center sm:grid-cols-[9rem_7rem_minmax(10rem,1fr)_9rem_minmax(9rem,10rem)] sm:px-2">
+                  <span className="sm:justify-self-start"><Stamp status={d.status} size="sm" /></span>
                   <span className="hash text-steel">{d.id.slice(0, 8)}…{d.id.slice(-4)}</span>
                   <span className="text-sm">
                     <span className="font-semibold">{roles.map((r) => r[0]!.toUpperCase() + r.slice(1)).join(" + ")}</span>
                     <span className="text-steel"> · with {shortAddr(other)}</span>
                   </span>
                   <span className="num font-semibold sm:text-right">{formatAmount(d.amount, token.decimals)} <span className="font-normal text-steel">{token.symbol}</span></span>
-                  <span className="text-sm text-steel">
+                  <span className="text-sm text-steel sm:text-right">
                     {move ? <span className="font-semibold text-teal-deep">Your move: {move.label}</span>
                       : dl && !dl.passed ? <>{dl.label} <Countdown to={dl.at} /></> : null}
                   </span>
-                  <span className="sm:text-right"><Stamp status={d.status} size="sm" /></span>
                 </Link>
               </li>
             );
