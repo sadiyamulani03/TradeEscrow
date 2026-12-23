@@ -13,6 +13,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await tdb?.drop(); });
 beforeEach(async () => {
+  await exec(db, "DELETE FROM identity_role_review_events");
   await exec(db, "DELETE FROM identity_role_credentials");
   await exec(db, "DELETE FROM identity_wallets");
   await exec(db, "DELETE FROM identity_subjects");
