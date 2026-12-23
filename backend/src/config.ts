@@ -37,6 +37,7 @@ const EnvSchema = z.object({
   REORG_DEPTH: z.coerce.number().int().positive().default(20),
   POLL_MS: z.coerce.number().int().positive().default(4000),
   AUTH_RATE_LIMIT: z.coerce.number().int().positive().default(10),
+  IDENTITY_REVIEWER_WALLETS: z.string().default(""),
   ESCROW_ADDRESS: address.optional(),
   TOKEN_ADDRESS: address.optional(),
   START_BLOCK: z.coerce.number().int().min(0).optional(),
@@ -73,6 +74,7 @@ export interface Config {
   reorgDepth: number;
   pollMs: number;
   authRateLimit: number;
+  identityReviewerWallets: string[];
   privyAppId: string | null;
   privyJwksUrl: string | null;
   emailProvider: "none" | "smtp" | "resend" | "sendgrid";
@@ -156,6 +158,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     reorgDepth: e.REORG_DEPTH,
     pollMs: e.POLL_MS,
     authRateLimit: e.AUTH_RATE_LIMIT,
+    identityReviewerWallets: e.IDENTITY_REVIEWER_WALLETS.split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^0x[0-9a-f]{40}$/.test(s)),
     privyAppId: e.PRIVY_APP_ID ?? null,
     privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
     emailProvider: e.EMAIL_PROVIDER ?? "none",
