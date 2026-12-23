@@ -67,19 +67,21 @@ export default function DealPage() {
         Export as PDF
       </button>
 
-      <header className="flex flex-wrap items-start justify-between gap-6">
-        <div>
-          <h1 className="display text-4xl num">{formatAmount(deal.amount, token.decimals)} <span className="text-2xl text-steel">{token.symbol}</span></h1>
-          <p className="mt-2 hash text-steel" title={deal.id}>{shortHash(deal.id)}</p>
-          {dl && (
-            <p className="mt-3">
-              <span className="text-steel">{dl.label}: </span>
-              <strong>{fmtDateTime(dl.at)}</strong>
-              <span className="text-steel"> · {dl.passed ? "passed" : <>in <Countdown to={dl.at} /></>}</span>
-            </p>
-          )}
+      <header className="flex flex-col items-start gap-4">
+        <div className="flex flex-col items-start gap-4">
+          <Stamp status={deal.status} animate={changed} />
+          <div>
+            <h1 className="display text-4xl num">{formatAmount(deal.amount, token.decimals)} <span className="text-2xl text-steel">{token.symbol}</span></h1>
+            <p className="mt-2 hash text-steel" title={deal.id}>{shortHash(deal.id)}</p>
+            {dl && (
+              <p className="mt-3">
+                <span className="text-steel">{dl.label}: </span>
+                <strong>{fmtDateTime(dl.at)}</strong>
+                <span className="text-steel"> · {dl.passed ? "passed" : <>in <Countdown to={dl.at} /></>}</span>
+              </p>
+            )}
+          </div>
         </div>
-        <div className="pr-2 pt-2"><Stamp status={deal.status} animate={changed} /></div>
       </header>
 
       <div className="print-section">

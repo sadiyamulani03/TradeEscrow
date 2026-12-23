@@ -80,14 +80,53 @@ body {
 :focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; border-radius: 2px; }
 
 .stamp {
-  display: inline-block; border: 2.5px solid currentColor; outline: 1px solid currentColor; outline-offset: 3px;
-  padding: 0.3rem 0.9rem; border-radius: 4px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; transform: rotate(-3deg); line-height: 1.1; user-select: none;
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 9rem; min-height: 2.5rem; padding: 0.45rem 0.9rem;
+  border: 1px solid currentColor; border-radius: 9999px;
+  font-size: 0.78rem; font-weight: 800; letter-spacing: 0.075em;
+  line-height: 1; text-align: center; text-transform: uppercase;
+  white-space: nowrap; user-select: none;
 }
-.stamp-sm { font-size: 0.68rem; padding: 0.12rem 0.5rem; outline: none; border-width: 2px; transform: none; letter-spacing: 0.09em; }
+.stamp-sm { min-width: 8.5rem; min-height: 2.15rem; padding: 0.35rem 0.7rem; font-size: 0.68rem; }
+.stamp-lg { min-width: 10rem; min-height: 2.65rem; padding: 0.5rem 1rem; font-size: 0.82rem; }
+
+.stamp-unknown, .stamp-unfunded {
+  color: var(--color-steel); background: color-mix(in srgb, var(--color-steel) 10%, transparent);
+}
+.stamp-funded {
+  color: #1d4ed8; background: color-mix(in srgb, #3b82f6 14%, transparent);
+}
+.stamp-shipped {
+  color: #7c3aed; background: color-mix(in srgb, #8b5cf6 14%, transparent);
+}
+.stamp-paid {
+  color: #15803d; background: color-mix(in srgb, #22c55e 15%, transparent);
+}
+.stamp-refunded {
+  color: #0e7490; background: color-mix(in srgb, #06b6d4 14%, transparent);
+}
+.stamp-disputed {
+  color: #b45309; background: color-mix(in srgb, #f59e0b 17%, transparent);
+}
+.stamp-resolved {
+  color: #0f766e; background: color-mix(in srgb, #14b8a6 15%, transparent);
+}
+.stamp-cancelled {
+  color: #b91c1c; background: color-mix(in srgb, #ef4444 15%, transparent);
+}
+
+:root.dark .stamp-funded { color: #93c5fd; }
+:root.dark .stamp-shipped { color: #c4b5fd; }
+:root.dark .stamp-paid { color: #86efac; }
+:root.dark .stamp-refunded { color: #67e8f9; }
+:root.dark .stamp-disputed { color: #fcd34d; }
+:root.dark .stamp-resolved { color: #5eead4; }
+:root.dark .stamp-cancelled { color: #fca5a5; }
+
 @keyframes thud {
-  0% { transform: rotate(-3deg) scale(1.6); opacity: 0; }
-  60% { transform: rotate(-3deg) scale(0.95); opacity: 1; }
-  100% { transform: rotate(-3deg) scale(1); }
+  0% { transform: scale(1.12); opacity: 0; }
+  65% { transform: scale(0.97); opacity: 1; }
+  100% { transform: scale(1); }
 }
 .stamp-thud { animation: thud 0.32s ease-out; }
 @media (prefers-reduced-motion: reduce) { .stamp-thud { animation: none; } }
