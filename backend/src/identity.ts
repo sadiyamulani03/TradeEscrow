@@ -51,7 +51,7 @@ export async function getIdentityForWallet(pool: Pool, wallet: string) {
     ),
     rows<RoleRow>(
       pool,
-      "SELECT role, status, issued_at, expires_at FROM identity_role_credentials WHERE identity_id = ? ORDER BY created_at DESC, id DESC",
+      `SELECT role, CASE WHEN status = 'approved' AND expires_at IS NOT NULL AND expires_at <= UNIX_TIMESTAMP() THEN 'expired' ELSE status END AS status, issued_at, expires_at FROM identity_role_credentials WHERE identity_id = ? ORDER BY created_at DESC, id DESC`,
       [identity.id],
     ),
   ]);
