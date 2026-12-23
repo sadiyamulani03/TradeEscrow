@@ -22,13 +22,16 @@ contract DeployV2 is Script {
         IdentityArbiterRegistry registry = deployRegistry(deployer);
         console2.log("registry:", address(registry));
 
-        bytes32 keyHash = vm.envOr("VRF_KEY_HASH", bytes32(0x816bedba8a50b294e5cbd47842baf240c2385f2eaf719edbd4f250a137a8c899));
+        bytes32 keyHash =
+            vm.envOr("VRF_KEY_HASH", bytes32(0x816bedba8a50b294e5cbd47842baf240c2385f2eaf719edbd4f250a137a8c899));
         address coordinator = vm.envOr("VRF_COORDINATOR", address(0x343300b5d84D444B2ADc9116FEF1bED02BE49Cf2));
         uint256 subscriptionId = vm.envUint("VRF_SUBSCRIPTION_ID");
         uint16 confirmations = uint16(vm.envOr("VRF_CONFIRMATIONS", uint256(3)));
         uint32 callbackGas = uint32(vm.envOr("VRF_CALLBACK_GAS_LIMIT", uint256(700_000)));
         bool nativePayment = vm.envOr("VRF_NATIVE_PAYMENT", true);
-        ArbiterSelectionVRF selector = deploySelector(deployer, registry, coordinator, keyHash, subscriptionId, confirmations, callbackGas, nativePayment);
+        ArbiterSelectionVRF selector = deploySelector(
+            deployer, registry, coordinator, keyHash, subscriptionId, confirmations, callbackGas, nativePayment
+        );
         console2.log("vrfSelector:", address(selector));
         console2.log("vrfCoordinator:", coordinator);
         console2.log("vrfSubscriptionId:", subscriptionId);
@@ -64,15 +67,15 @@ contract DeployV2 is Script {
         uint32 callbackGas,
         bool nativePayment
     ) internal returns (ArbiterSelectionVRF) {
-        return new ArbiterSelectionVRF(coordinator, address(registry), keyHash, subscriptionId, confirmations, callbackGas, nativePayment);
+        return new ArbiterSelectionVRF(
+            coordinator, address(registry), keyHash, subscriptionId, confirmations, callbackGas, nativePayment
+        );
     }
 
-    function deployEscrow(
-        address token,
-        address treasury,
-        uint16 feeBps,
-        ArbiterSelectionVRF selector
-    ) internal returns (TradeEscrowV2) {
+    function deployEscrow(address token, address treasury, uint16 feeBps, ArbiterSelectionVRF selector)
+        internal
+        returns (TradeEscrowV2)
+    {
         return new TradeEscrowV2(IERC20(token), treasury, feeBps, selector);
     }
 
