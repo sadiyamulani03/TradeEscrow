@@ -11,7 +11,7 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
-import { getIdentityForWallet, IdentityError, linkVerifiedWallet } from "./identity.js";
+import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, reviewRoleCredential } from "./identity.js";
 import { EmailNotifier } from "./email.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
@@ -458,6 +458,65 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       }
       req.log.error(err);
       return reply.code(500).send({ error: "Could not link wallet" });
+    }
+  });
+
+
+  const RoleReviewBody = z.object({
+    decision: z.enum(["approved", "rejected"]),
+    reason: z.string().trim().min(8).max(1000),
+    expiresAt: z.number().int().positive().optional(),
+  });
+
+  async function requireIdentityReviewer(req: FastifyRequest, reply: import("fastify").FastifyReply): Promise<string | null> {
+    const user = await currentUser(req);
+    if (!user) {
+      reply.code(401).send({ error: "Sign in with an authorized reviewer wallet" });
+      return null;
+    }
+    if (!cfg.identityReviewerWallets.includes(user.toLowerCase())) {
+      reply.code(403).send({ error: "This wallet is not authorized to review identity credentials" });
+      return null;
+    }
+    return user.toLowerCase();
+  }
+
+  // Reviewer queue returns no private evidence references or identity documents.
+  app.get("/api/identity/reviews/pending", async (req, reply) => {
+    const reviewer = await requireIdentityReviewer(req, reply);
+    if (!reviewer) return;
+    return { reviews: await listPendingRoleReviews(db) };
+  });
+
+  app.post("/api/identity/roles/:id/review", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const reviewer = await requireIdentityReviewer(req, reply);
+    if (!reviewer) return;
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid role credential ID" });
+    const body = RoleReviewBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid review decision", details: body.error.flatten().fieldErrors });
+    if (body.data.decision === "approved" && body.data.expiresAt === undefined) {
+      return reply.code(400).send({ error: "An expiry timestamp is required when approving a role credential" });
+    }
+    try {
+      const result = await reviewRoleCredential(db, {
+        credentialId: id.data,
+        reviewerWallet: reviewer,
+        decision: body.data.decision,
+        reason: body.data.reason,
+        expiresAt: body.data.expiresAt,
+      });
+      return { ok: true, review: result };
+    } catch (err) {
+      if (err instanceof IdentityError) {
+        const status = err.code === "FORBIDDEN" ? 403
+          : err.code === "NOT_FOUND" ? 404
+          : err.code === "INVALID_REVIEW" || err.code === "INVALID_WALLET" ? 400
+          : 409;
+        return reply.code(status).send({ error: err.message, code: err.code });
+      }
+      req.log.error(err);
+      return reply.code(500).send({ error: "Could not review role credential" });
     }
   });
 
