@@ -1,4 +1,6 @@
+import { createHmac } from "node:crypto";
 import { exec, one, rows, tx, type Pool } from "./db.js";
+import type { IdentityProofingConfig } from "./identity-provider.js";
 
 export type IdentityStatus = "pending" | "verified" | "suspended" | "revoked";
 export type RoleStatus = "pending" | "approved" | "rejected" | "suspended" | "revoked" | "expired";
@@ -250,5 +252,119 @@ export async function reviewRoleCredential(
       [input.credentialId, credential.identity_id, reviewer, input.decision, reason, now],
     );
     return { credentialId: input.credentialId, status: input.decision, reviewedAt: now };
+  });
+}
+
+/**
+ * Verify a proof through the configured trusted provider, derive a privacy-preserving
+ * stable subject hash/DID, and attach the currently authenticated wallet. No user-supplied
+ * name, email, DID, role assertion, or raw identity evidence is accepted.
+ */
+export async function registerProofedIdentity(
+  pool: Pool,
+  config: IdentityProofingConfig,
+  input: { proof: string; wallet: string; now?: number },
+) {
+  const now = input.now ?? Math.floor(Date.now() / 1000);
+  const wallet = input.wallet.toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(wallet)) {
+    throw new IdentityError("A valid authenticated wallet is required.", "INVALID_WALLET");
+  }
+  if (!input.proof || input.proof.length > 8000) {
+    throw new IdentityError("A valid identity proof is required.", "INVALID_REVIEW");
+  }
+  if (config.subjectHashSecret.length < 32) {
+    throw new Error("Identity subject hash secret must contain at least 32 characters");
+  }
+  const domain = config.didWebDomain.trim().toLowerCase();
+  if (!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(domain) || domain.includes("..")) {
+    throw new Error("DID_WEB_DOMAIN must be a permanent hostname without a scheme or path");
+  }
+  if (!config.provider.issuer || config.provider.issuer.length > 160) {
+    throw new Error("Identity proofing provider issuer is invalid");
+  }
+
+  const verified = await config.provider.verifyProof(input.proof);
+  if (!verified.subjectId || verified.subjectId.length > 512) {
+    throw new IdentityError("The proofing provider returned an invalid subject.", "INVALID_REVIEW");
+  }
+  const subjectHash = createHmac("sha256", config.subjectHashSecret)
+    .update(config.provider.issuer)
+    .update("\0")
+    .update(verified.subjectId)
+    .digest("hex");
+  const did = `did:web:${domain}:users:${subjectHash}`;
+
+  for (const roleClaim of verified.roles ?? []) {
+    if (!["importer", "exporter", "arbiter"].includes(roleClaim.role)) {
+      throw new IdentityError("The proofing provider returned an unsupported role.", "INVALID_REVIEW");
+    }
+    if ((roleClaim.credentialRef?.length ?? 0) > 255 || (roleClaim.evidenceRef?.length ?? 0) > 255) {
+      throw new IdentityError("The proofing provider returned an invalid evidence reference.", "INVALID_REVIEW");
+    }
+    if (roleClaim.expiresAt !== undefined && (!Number.isSafeInteger(roleClaim.expiresAt) || roleClaim.expiresAt <= now)) {
+      throw new IdentityError("The proofing provider returned expired role evidence.", "INVALID_REVIEW");
+    }
+  }
+
+  return tx(pool, async (connection) => {
+    let identity = await one<{ id: number; did: string; status: IdentityStatus }>(
+      connection,
+      "SELECT id, did, status FROM identity_subjects WHERE issuer = ? AND subject_hash = ? FOR UPDATE",
+      [config.provider.issuer, subjectHash],
+    );
+
+    if (!identity) {
+      const inserted = await exec(
+        connection,
+        "INSERT INTO identity_subjects (issuer, subject_hash, did, status, created_at, verified_at, updated_at) VALUES (?, ?, ?, 'verified', ?, ?, ?)",
+        [config.provider.issuer, subjectHash, did, now, now, now],
+      );
+      identity = { id: Number(inserted.insertId), did, status: "verified" };
+    } else {
+      if (identity.status !== "verified") {
+        throw new IdentityError("This identity is suspended or revoked and cannot be reactivated automatically.", "NOT_VERIFIED");
+      }
+      await exec(connection, "UPDATE identity_subjects SET verified_at = COALESCE(verified_at, ?), updated_at = ? WHERE id = ?", [now, now, identity.id]);
+    }
+
+    const linked = await one<{ identity_id: number }>(
+      connection,
+      "SELECT identity_id FROM identity_wallets WHERE wallet_address = ? FOR UPDATE",
+      [wallet],
+    );
+    if (linked && Number(linked.identity_id) !== Number(identity.id)) {
+      throw new IdentityError("This wallet is already linked to a different identity.", "WALLET_ALREADY_LINKED");
+    }
+    if (!linked) {
+      await exec(
+        connection,
+        "INSERT INTO identity_wallets (wallet_address, identity_id, linked_at, verified_at) VALUES (?, ?, ?, ?)",
+        [wallet, identity.id, now, now],
+      );
+    }
+
+    let queuedRoles = 0;
+    for (const claim of verified.roles ?? []) {
+      const existing = await one<{ id: number }>(
+        connection,
+        `SELECT id FROM identity_role_credentials
+         WHERE identity_id = ? AND role = ?
+           AND (status = 'pending' OR (status = 'approved' AND (expires_at IS NULL OR expires_at > ?)))
+         LIMIT 1 FOR UPDATE`,
+        [identity.id, claim.role, now],
+      );
+      if (existing) continue;
+      await exec(
+        connection,
+        `INSERT INTO identity_role_credentials
+         (identity_id, role, status, issuer, credential_ref, evidence_ref, expires_at, created_at, updated_at)
+         VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
+        [identity.id, claim.role, config.provider.issuer, claim.credentialRef ?? null, claim.evidenceRef ?? null, claim.expiresAt ?? null, now, now],
+      );
+      queuedRoles++;
+    }
+
+    return { did: identity.did, status: identity.status, wallet, queuedRoles };
   });
 }
