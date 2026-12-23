@@ -128,3 +128,127 @@ export async function linkVerifiedWallet(pool: Pool, existingWallet: string, new
 
   return { address: candidate, linkedAt: now };
 }
+
+export interface PendingRoleReview {
+  credentialId: number;
+  did: string;
+  role: IdentityRole;
+  createdAt: number;
+  issuer: string;
+}
+
+export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleReview[]> {
+  const pending = await rows<{
+    credential_id: number;
+    did: string;
+    role: IdentityRole;
+    created_at: number;
+    issuer: string;
+  }>(
+    pool,
+    `SELECT c.id AS credential_id, s.did, c.role, c.created_at, c.issuer
+     FROM identity_role_credentials c
+     JOIN identity_subjects s ON s.id = c.identity_id
+     WHERE c.status = 'pending' AND s.status = 'verified'
+     ORDER BY c.created_at ASC, c.id ASC LIMIT 100`,
+  );
+  return pending.map((r) => ({
+    credentialId: Number(r.credential_id),
+    did: r.did,
+    role: r.role,
+    createdAt: Number(r.created_at),
+    issuer: r.issuer,
+  }));
+}
+
+/**
+ * An independent, allowlisted reviewer may approve/reject an existing pending credential.
+ * The reviewer must not control a wallet linked to the subject being reviewed.
+ * The state change and append-only audit event commit atomically.
+ */
+export async function reviewRoleCredential(
+  pool: Pool,
+  input: {
+    credentialId: number;
+    reviewerWallet: string;
+    decision: "approved" | "rejected";
+    reason: string;
+    expiresAt?: number;
+    now?: number;
+  },
+) {
+  const reviewer = input.reviewerWallet.toLowerCase();
+  const now = input.now ?? Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(input.credentialId) || input.credentialId <= 0) {
+    throw new IdentityError("Invalid role credential ID.", "INVALID_WALLET");
+  }
+  if (!/^0x[0-9a-f]{40}$/.test(reviewer)) {
+    throw new IdentityError("Invalid reviewer wallet.", "INVALID_WALLET");
+  }
+  const reason = input.reason.trim();
+  if (reason.length < 8 || reason.length > 1000) {
+    throw new IdentityError("A review reason of 8–1000 characters is required.", "INVALID_WALLET");
+  }
+  if (input.decision === "approved" && (!Number.isSafeInteger(input.expiresAt) || (input.expiresAt ?? 0) <= now)) {
+    throw new IdentityError("Approved credentials require a future expiry timestamp.", "INVALID_WALLET");
+  }
+
+  return tx(pool, async (connection) => {
+    const credential = await one<{
+      id: number;
+      identity_id: number;
+      status: RoleStatus;
+    }>(
+      connection,
+      `SELECT id, identity_id, status FROM identity_role_credentials
+       WHERE id = ? FOR UPDATE`,
+      [input.credentialId],
+    );
+    if (!credential) throw new IdentityError("Role credential not found.");
+    if (credential.status !== "pending") {
+      throw new IdentityError("Only pending role credentials can be reviewed.", "NOT_VERIFIED");
+    }
+
+    const subject = await one<{ status: IdentityStatus }>(
+      connection,
+      "SELECT status FROM identity_subjects WHERE id = ? FOR UPDATE",
+      [credential.identity_id],
+    );
+    if (!subject || subject.status !== "verified") {
+      throw new IdentityError("The identity must be verified before role review.", "NOT_VERIFIED");
+    }
+
+    const controlsSubject = await one<{ wallet_address: string }>(
+      connection,
+      "SELECT wallet_address FROM identity_wallets WHERE identity_id = ? AND wallet_address = ? LIMIT 1",
+      [credential.identity_id, reviewer],
+    );
+    if (controlsSubject) {
+      throw new IdentityError("A reviewer cannot review their own identity.", "NOT_VERIFIED");
+    }
+
+    await exec(
+      connection,
+      `UPDATE identity_role_credentials
+       SET status = ?, reviewed_by = ?, reviewed_at = ?, issued_at = ?, expires_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'pending'`,
+      [
+        input.decision,
+        reviewer,
+        now,
+        input.decision === "approved" ? now : null,
+        input.decision === "approved" ? input.expiresAt! : null,
+        now,
+        input.credentialId,
+      ],
+    );
+    await exec(
+      connection,
+      `INSERT INTO identity_role_review_events
+       (credential_id, identity_id, reviewer_wallet, from_status, to_status, reason, occurred_at)
+       VALUES (?, ?, ?, 'pending', ?, ?, ?)`,
+      [input.credentialId, credential.identity_id, reviewer, input.decision, reason, now],
+    );
+    return { credentialId: input.credentialId, status: input.decision, reviewedAt: now };
+  });
+}
