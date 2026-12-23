@@ -29,8 +29,14 @@ contract TradeEscrowBase is Test {
     bytes32 internal constant EVIDENCE = keccak256("bill-of-lading-123");
 
     event DealOpened(
-        bytes32 indexed dealId, address indexed exporter, address indexed importer,
-        address arbiter, uint256 amount, uint40 exportDeadline, uint40 disputeWindow, uint16 feeBps
+        bytes32 indexed dealId,
+        address indexed exporter,
+        address indexed importer,
+        address arbiter,
+        uint256 amount,
+        uint40 exportDeadline,
+        uint40 disputeWindow,
+        uint16 feeBps
     );
     event DealFunded(bytes32 indexed dealId, address indexed importer, uint256 amount);
     event DealShipped(bytes32 indexed dealId, bytes32 evidenceHash, uint40 shippedAt);
@@ -402,7 +408,7 @@ contract TradeEscrowTest is TradeEscrowBase {
         vm.prank(arbiter);
         escrow.resolve(id, 3_000); // importer 30%
         uint256 toImporter = (AMOUNT * 3_000) / 10_000; // 300.00
-        uint256 exporterShare = AMOUNT - toImporter;    // 700.00
+        uint256 exporterShare = AMOUNT - toImporter; // 700.00
         uint256 fee = (exporterShare * FEE) / 10_000;
         assertEq(token.balanceOf(importer), before + toImporter);
         assertEq(token.balanceOf(exporter), exporterShare - fee);
@@ -621,10 +627,23 @@ contract ReentrantToken is ERC20 {
     bool public armed;
 
     constructor() ERC20("Evil", "EVIL") {}
-    function setTarget(TradeEscrow t) external { target = t; }
-    function arm(bytes32 id) external { dealId = id; armed = true; }
-    function mint(address to, uint256 a) external { _mint(to, a); }
-    function decimals() public pure override returns (uint8) { return 2; }
+
+    function setTarget(TradeEscrow t) external {
+        target = t;
+    }
+
+    function arm(bytes32 id) external {
+        dealId = id;
+        armed = true;
+    }
+
+    function mint(address to, uint256 a) external {
+        _mint(to, a);
+    }
+
+    function decimals() public pure override returns (uint8) {
+        return 2;
+    }
 
     function transfer(address to, uint256 value) public override returns (bool) {
         if (armed) {
@@ -638,8 +657,15 @@ contract ReentrantToken is ERC20 {
 /// Token that burns 1% on transferFrom (fee-on-transfer).
 contract TaxToken is ERC20 {
     constructor() ERC20("Tax", "TAX") {}
-    function mint(address to, uint256 a) external { _mint(to, a); }
-    function decimals() public pure override returns (uint8) { return 2; }
+
+    function mint(address to, uint256 a) external {
+        _mint(to, a);
+    }
+
+    function decimals() public pure override returns (uint8) {
+        return 2;
+    }
+
     function transferFrom(address from, address to, uint256 value) public override returns (bool) {
         _spendAllowance(from, msg.sender, value);
         uint256 tax = value / 100;

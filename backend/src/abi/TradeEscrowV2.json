@@ -1,0 +1,517 @@
+[
+  {
+    "type": "function",
+    "name": "requestDeal",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "importer",
+        "type": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "name": "exportDeadline",
+        "type": "uint40"
+      },
+      {
+        "name": "disputeWindow",
+        "type": "uint40"
+      },
+      {
+        "name": "salt",
+        "type": "bytes32"
+      },
+      {
+        "name": "requiredSkills",
+        "type": "bytes32[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "requestId",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "cancelPendingDeal",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "requestId",
+        "type": "uint256"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "pendingDeals",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "requestId",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "exporter",
+        "type": "address"
+      },
+      {
+        "name": "importer",
+        "type": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint96"
+      },
+      {
+        "name": "exportDeadline",
+        "type": "uint40"
+      },
+      {
+        "name": "disputeWindow",
+        "type": "uint40"
+      },
+      {
+        "name": "salt",
+        "type": "bytes32"
+      },
+      {
+        "name": "exists",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "getDeal",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "deal",
+        "type": "tuple",
+        "components": [
+          {
+            "name": "exporter",
+            "type": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint96"
+          },
+          {
+            "name": "importer",
+            "type": "address"
+          },
+          {
+            "name": "exportDeadline",
+            "type": "uint40"
+          },
+          {
+            "name": "disputeWindow",
+            "type": "uint40"
+          },
+          {
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "name": "arbiter",
+            "type": "address"
+          },
+          {
+            "name": "shippedAt",
+            "type": "uint40"
+          },
+          {
+            "name": "disputedAt",
+            "type": "uint40"
+          },
+          {
+            "name": "feeBps",
+            "type": "uint16"
+          },
+          {
+            "name": "evidenceHash",
+            "type": "bytes32"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "feeBps",
+    "stateMutability": "view",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "fund",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "markShipped",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "name": "evidenceHash",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "approve",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "claimAfterWindow",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "reclaimIfNotShipped",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "cancelUnfunded",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "dispute",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "resolve",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "name": "importerBps",
+        "type": "uint16"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "function",
+    "name": "resolveTimeout",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "dealId",
+        "type": "bytes32"
+      }
+    ],
+    "outputs": []
+  },
+  {
+    "type": "event",
+    "name": "DealSelectionRequested",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "requestId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "name": "exporter",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "name": "importer",
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealOpened",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "requestId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "name": "exporter",
+        "type": "address"
+      },
+      {
+        "name": "importer",
+        "type": "address"
+      },
+      {
+        "name": "arbiter",
+        "type": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "name": "exportDeadline",
+        "type": "uint40"
+      },
+      {
+        "name": "disputeWindow",
+        "type": "uint40"
+      },
+      {
+        "name": "feeBps",
+        "type": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealFunded",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "name": "importer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "name": "amount",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealShipped",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "name": "evidenceHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "name": "shippedAt",
+        "type": "uint40"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealReleased",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "name": "toExporter",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "name": "fee",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealReclaimed",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "name": "toImporter",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealDisputed",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "name": "by",
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealResolved",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "name": "importerBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "name": "toImporter",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "name": "toExporter",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "name": "fee",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "name": "byTimeout",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealCancelled",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "dealId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "name": "by",
+        "type": "address"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "DealSelectionFailed",
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "name": "requestId",
+        "type": "uint256"
+      }
+    ]
+  }
+]

@@ -17,10 +17,16 @@ contract Handler is Test {
     uint256 public nonce;
 
     constructor(TradeEscrow e, MockDDSC t, address ex, address im, address ar) {
-        escrow = e; token = t; exporter = ex; importer = im; arbiter = ar;
+        escrow = e;
+        token = t;
+        exporter = ex;
+        importer = im;
+        arbiter = ar;
     }
 
-    function idsLength() external view returns (uint256) { return ids.length; }
+    function idsLength() external view returns (uint256) {
+        return ids.length;
+    }
 
     function _pick(uint256 seed) internal view returns (bytes32) {
         return ids[seed % ids.length];
@@ -29,21 +35,71 @@ contract Handler is Test {
     function open(uint96 amount) external {
         amount = uint96(bound(amount, 1, 10_000_00));
         vm.prank(exporter);
-        try escrow.openDeal(importer, arbiter, amount, uint40(block.timestamp + 3 days), 1 hours, bytes32(++nonce)) returns (bytes32 id) {
+        try escrow.openDeal(
+            importer, arbiter, amount, uint40(block.timestamp + 3 days), 1 hours, bytes32(++nonce)
+        ) returns (
+            bytes32 id
+        ) {
             ids.push(id);
         } catch {}
     }
 
-    function fund(uint256 s) external { if (ids.length == 0) return; token.mint(importer, 10_000_00); vm.prank(importer); try escrow.fund(_pick(s)) {} catch {} }
-    function ship(uint256 s) external { if (ids.length == 0) return; vm.prank(exporter); try escrow.markShipped(_pick(s), keccak256("e")) {} catch {} }
-    function approve(uint256 s) external { if (ids.length == 0) return; vm.prank(importer); try escrow.approve(_pick(s)) {} catch {} }
-    function claim(uint256 s) external { if (ids.length == 0) return; try escrow.claimAfterWindow(_pick(s)) {} catch {} }
-    function reclaim(uint256 s) external { if (ids.length == 0) return; vm.prank(importer); try escrow.reclaimIfNotShipped(_pick(s)) {} catch {} }
-    function cancel(uint256 s) external { if (ids.length == 0) return; vm.prank(exporter); try escrow.cancelUnfunded(_pick(s)) {} catch {} }
-    function dispute(uint256 s, bool byExporter) external { if (ids.length == 0) return; vm.prank(byExporter ? exporter : importer); try escrow.dispute(_pick(s)) {} catch {} }
-    function resolve(uint256 s, uint16 bps) external { if (ids.length == 0) return; vm.prank(arbiter); try escrow.resolve(_pick(s), uint16(bound(bps, 0, 10_000))) {} catch {} }
-    function timeout(uint256 s) external { if (ids.length == 0) return; try escrow.resolveTimeout(_pick(s)) {} catch {} }
-    function warp(uint256 secs) external { vm.warp(block.timestamp + bound(secs, 1, 2 days)); }
+    function fund(uint256 s) external {
+        if (ids.length == 0) return;
+        token.mint(importer, 10_000_00);
+        vm.prank(importer);
+        try escrow.fund(_pick(s)) {} catch {}
+    }
+
+    function ship(uint256 s) external {
+        if (ids.length == 0) return;
+        vm.prank(exporter);
+        try escrow.markShipped(_pick(s), keccak256("e")) {} catch {}
+    }
+
+    function approve(uint256 s) external {
+        if (ids.length == 0) return;
+        vm.prank(importer);
+        try escrow.approve(_pick(s)) {} catch {}
+    }
+
+    function claim(uint256 s) external {
+        if (ids.length == 0) return;
+        try escrow.claimAfterWindow(_pick(s)) {} catch {}
+    }
+
+    function reclaim(uint256 s) external {
+        if (ids.length == 0) return;
+        vm.prank(importer);
+        try escrow.reclaimIfNotShipped(_pick(s)) {} catch {}
+    }
+
+    function cancel(uint256 s) external {
+        if (ids.length == 0) return;
+        vm.prank(exporter);
+        try escrow.cancelUnfunded(_pick(s)) {} catch {}
+    }
+
+    function dispute(uint256 s, bool byExporter) external {
+        if (ids.length == 0) return;
+        vm.prank(byExporter ? exporter : importer);
+        try escrow.dispute(_pick(s)) {} catch {}
+    }
+
+    function resolve(uint256 s, uint16 bps) external {
+        if (ids.length == 0) return;
+        vm.prank(arbiter);
+        try escrow.resolve(_pick(s), uint16(bound(bps, 0, 10_000))) {} catch {}
+    }
+
+    function timeout(uint256 s) external {
+        if (ids.length == 0) return;
+        try escrow.resolveTimeout(_pick(s)) {} catch {}
+    }
+
+    function warp(uint256 secs) external {
+        vm.warp(block.timestamp + bound(secs, 1, 2 days));
+    }
 }
 
 contract TradeEscrowInvariantTest is StdInvariant, Test {

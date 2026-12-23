@@ -23,29 +23,29 @@ contract TradeEscrow is ReentrancyGuard, Ownable2Step, Pausable {
     using SafeERC20 for IERC20;
 
     enum Status {
-        None,       // 0 deal does not exist
-        Unfunded,   // 1
-        Funded,     // 2
-        Shipped,    // 3
-        Released,   // 4 exporter paid (approve or claimAfterWindow)
-        Reclaimed,  // 5 importer refunded, never shipped
-        Disputed,   // 6
-        Resolved,   // 7 settled by arbiter or timeout
-        Cancelled   // 8
+        None, // 0 deal does not exist
+        Unfunded, // 1
+        Funded, // 2
+        Shipped, // 3
+        Released, // 4 exporter paid (approve or claimAfterWindow)
+        Reclaimed, // 5 importer refunded, never shipped
+        Disputed, // 6
+        Resolved, // 7 settled by arbiter or timeout
+        Cancelled // 8
     }
 
     struct Deal {
-        address exporter;       // slot 1
+        address exporter; // slot 1
         uint96 amount;
-        address importer;       // slot 2
+        address importer; // slot 2
         uint40 exportDeadline;
         uint40 disputeWindow;
         Status status;
-        address arbiter;        // slot 3
+        address arbiter; // slot 3
         uint40 shippedAt;
         uint40 disputedAt;
-        uint16 feeBps;          // fee snapshot at openDeal
-        bytes32 evidenceHash;   // slot 4
+        uint16 feeBps; // fee snapshot at openDeal
+        bytes32 evidenceHash; // slot 4
     }
 
     uint16 public constant BPS = 10_000;
@@ -57,14 +57,20 @@ contract TradeEscrow is ReentrancyGuard, Ownable2Step, Pausable {
     uint16 public constant TIMEOUT_IMPORTER_BPS = 5_000;
 
     IERC20 public immutable token;
-    uint16 public feeBps;     // applied to NEW deals only
+    uint16 public feeBps; // applied to NEW deals only
     address public treasury;
 
     mapping(bytes32 => Deal) private _deals;
 
     event DealOpened(
-        bytes32 indexed dealId, address indexed exporter, address indexed importer,
-        address arbiter, uint256 amount, uint40 exportDeadline, uint40 disputeWindow, uint16 feeBps
+        bytes32 indexed dealId,
+        address indexed exporter,
+        address indexed importer,
+        address arbiter,
+        uint256 amount,
+        uint40 exportDeadline,
+        uint40 disputeWindow,
+        uint16 feeBps
     );
     event DealFunded(bytes32 indexed dealId, address indexed importer, uint256 amount);
     event DealShipped(bytes32 indexed dealId, bytes32 evidenceHash, uint40 shippedAt);
@@ -103,8 +109,13 @@ contract TradeEscrow is ReentrancyGuard, Ownable2Step, Pausable {
     }
 
     function computeDealId(
-        address exporter, address importer, address arbiter,
-        uint256 amount, uint40 exportDeadline, uint40 disputeWindow, bytes32 salt
+        address exporter,
+        address importer,
+        address arbiter,
+        uint256 amount,
+        uint40 exportDeadline,
+        uint40 disputeWindow,
+        bytes32 salt
     ) public pure returns (bytes32) {
         return keccak256(abi.encode(exporter, importer, arbiter, amount, exportDeadline, disputeWindow, salt));
     }
@@ -113,17 +124,19 @@ contract TradeEscrow is ReentrancyGuard, Ownable2Step, Pausable {
 
     /// @notice Exporter opens a deal. `salt` lets identical terms be reused.
     function openDeal(
-        address importer, address arbiter, uint256 amount,
-        uint40 exportDeadline, uint40 disputeWindow, bytes32 salt
+        address importer,
+        address arbiter,
+        uint256 amount,
+        uint40 exportDeadline,
+        uint40 disputeWindow,
+        bytes32 salt
     ) external whenNotPaused returns (bytes32 dealId) {
         address exporter = msg.sender;
         if (
-            importer == address(0) || arbiter == address(0) ||
-            importer == exporter || arbiter == exporter || arbiter == importer ||
-            amount == 0 || amount > type(uint96).max ||
-            exportDeadline <= block.timestamp ||
-            exportDeadline > block.timestamp + MAX_DEADLINE_AHEAD ||
-            disputeWindow < MIN_WINDOW || disputeWindow > MAX_WINDOW
+            importer == address(0) || arbiter == address(0) || importer == exporter || arbiter == exporter
+                || arbiter == importer || amount == 0 || amount > type(uint96).max || exportDeadline <= block.timestamp
+                || exportDeadline > block.timestamp + MAX_DEADLINE_AHEAD || disputeWindow < MIN_WINDOW
+                || disputeWindow > MAX_WINDOW
         ) revert InvalidParams();
 
         dealId = computeDealId(exporter, importer, arbiter, amount, exportDeadline, disputeWindow, salt);
@@ -264,8 +277,13 @@ contract TradeEscrow is ReentrancyGuard, Ownable2Step, Pausable {
     }
 
     /// @dev Pausing only blocks openDeal. Existing deals always remain settleable.
-    function pause() external onlyOwner { _pause(); }
-    function unpause() external onlyOwner { _unpause(); }
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
+    }
 
     // ───────────────────────── internals ─────────────────────────
 
