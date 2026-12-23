@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { exec, one, type Pool } from "../src/db.js";
-import { getIdentityForWallet, linkVerifiedWallet, reviewRoleCredential } from "../src/identity.js";
+import { getIdentityForWallet, linkVerifiedWallet, registerProofedIdentity, reviewRoleCredential } from "../src/identity.js";
+import type { IdentityProofingConfig } from "../src/identity-provider.js";
 import { createTestDb } from "./helpers.js";
 
 let tdb: Awaited<ReturnType<typeof createTestDb>>;
@@ -114,6 +115,46 @@ describe("identity registry service", () => {
       credentialId: Number(created.insertId), reviewerWallet: wallet(9), decision: "approved",
       reason: "Reconsidered after new evidence.", expiresAt: 1_900_000_000, now: 1_800_000_200,
     })).rejects.toMatchObject({ code: "NOT_VERIFIED" });
+  });
+
+  it("creates a stable privacy-preserving DID from trusted provider proof and queues provider roles", async () => {
+    const config: IdentityProofingConfig = {
+      subjectHashSecret: "test-subject-hash-secret-that-is-long-enough",
+      didWebDomain: "identity.example.org",
+      provider: {
+        issuer: "https://proofing.example.org",
+        async verifyProof(proof) {
+          if (proof !== "valid-provider-proof") throw new Error("invalid proof");
+          return {
+            subjectId: "provider-stable-subject-123",
+            roles: [{ role: "importer", credentialRef: "cred-123", evidenceRef: "vault/object-456" }],
+          };
+        },
+      },
+    };
+    const first = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(1), now: 1_800_000_000 });
+    const second = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(2), now: 1_800_000_010 });
+    expect(first.did).toBe(second.did);
+    expect(first.did).toMatch(/^did:web:identity\.example\.org:users:[a-f0-9]{64}$/);
+    expect(first.did).not.toContain("provider-stable-subject-123");
+    expect(second.queuedRoles).toBe(0);
+    const result = await getIdentityForWallet(db, wallet(2));
+    expect(result?.wallets.map((w) => w.address).sort()).toEqual([wallet(1), wallet(2)].sort());
+    expect(result?.roles).toMatchObject([{ role: "importer", status: "pending" }]);
+  });
+
+  it("does not let a provider proof reassign a wallet already owned by another identity", async () => {
+    await seedIdentity();
+    const config: IdentityProofingConfig = {
+      subjectHashSecret: "test-subject-hash-secret-that-is-long-enough",
+      didWebDomain: "identity.example.org",
+      provider: {
+        issuer: "https://other-proofing.example.org",
+        async verifyProof() { return { subjectId: "different-person" }; },
+      },
+    };
+    await expect(registerProofedIdentity(db, config, { proof: "valid", wallet: wallet(1) }))
+      .rejects.toMatchObject({ code: "WALLET_ALREADY_LINKED" });
   });
 
 });
