@@ -23,11 +23,28 @@ jobs:
           node scripts/export-artifacts.mjs
           git diff --exit-code -- backend/src/abi frontend/src/lib/abi contracts/artifacts
 - name: Slither
-  uses: crytic/slither-action@v1.1.0
-  with:
-    target: contracts
-    slither-args: --filter-paths "node_modules|lib|test|script"
-    fail-on: medium
+  run: |
+    cd contracts
+    slither . --filter-paths "node_modules|lib|test|script" --json - > /tmp/slither-results.json || true
+    python3 -c "
+import json
+d = json.load(open('/tmp/slither-results.json'))
+results = d.get('results', {})
+detectors = results.get('detectors', [])
+high = [x for x in detectors if x.get('impact') == 'High']
+medium = [x for x in detectors if x.get('impact') == 'Medium']
+if high:
+    print(f'HIGH: {len(high)} high severity findings found')
+    for x in high:
+        print(f'  {x.get(\"description\", \"\")[:120]}')
+    exit(1)
+if medium:
+    print(f'MEDIUM: {len(medium)} medium severity findings found')
+    for x in medium:
+        print(f'  {x.get(\"description\", \"\")[:120]}')
+    exit(1)
+print('No High or Medium severity Slither findings found')
+"
 
   backend:
     runs-on: ubuntu-latest
