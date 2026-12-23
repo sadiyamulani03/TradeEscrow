@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { exec, one, type Pool } from "../src/db.js";
-import { getIdentityForWallet, IdentityError, linkVerifiedWallet } from "../src/identity.js";
+import { getIdentityForWallet, linkVerifiedWallet } from "../src/identity.js";
 import { createTestDb } from "./helpers.js";
 
 let tdb: Awaited<ReturnType<typeof createTestDb>>;
@@ -11,6 +11,11 @@ beforeAll(async () => {
   db = tdb.pool;
 });
 afterAll(async () => { await tdb?.drop(); });
+beforeEach(async () => {
+  await exec(db, "DELETE FROM identity_role_credentials");
+  await exec(db, "DELETE FROM identity_wallets");
+  await exec(db, "DELETE FROM identity_subjects");
+});
 
 const wallet = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
 
@@ -50,7 +55,7 @@ describe("identity registry service", () => {
 
   it("refuses wallet linking when the identity is not verified", async () => {
     await seedIdentity("pending");
-    await expect(linkVerifiedWallet(db, wallet(1), wallet(2))).rejects.toMatchObject<Partial<IdentityError>>({ code: "NOT_VERIFIED" });
+    await expect(linkVerifiedWallet(db, wallet(1), wallet(2))).rejects.toMatchObject({ code: "NOT_VERIFIED" });
   });
 
   it("prevents a wallet from being linked to a second identity", async () => {
