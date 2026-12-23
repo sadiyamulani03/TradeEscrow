@@ -36,12 +36,13 @@ describe("identity registry service", () => {
   it("returns only the identity and roles associated with the authenticated wallet", async () => {
     const id = await seedIdentity();
     await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'importer', 'approved', 'test-proofing-issuer', 1800000000, 1800000000)", [id]);
+    await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, expires_at, created_at, updated_at) VALUES (?, 'exporter', 'approved', 'test-proofing-issuer', 1700000000, 1800000000, 1800000000)", [id]);
 
     const result = await getIdentityForWallet(db, wallet(1));
     expect(result).toMatchObject({
       status: "verified",
       wallets: [{ address: wallet(1) }],
-      roles: [{ role: "importer", status: "approved" }],
+      roles: [{ role: "exporter", status: "expired" }, { role: "importer", status: "approved" }],
     });
     expect(await getIdentityForWallet(db, wallet(9))).toBeNull();
   });
