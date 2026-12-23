@@ -5,7 +5,7 @@ pragma solidity 0.8.20;
 /// @notice Minimal on-chain DID uniqueness and verified-role registry.
 /// @dev Store only hashes/credential references here; never personal documents.
 contract IdentityArbiterRegistry {
-    address public owner;
+    address public immutable owner;
     address public selectionContract;
     mapping(address => bool) public reviewers;
     mapping(bytes32 => address) public didController;

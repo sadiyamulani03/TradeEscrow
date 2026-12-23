@@ -49,7 +49,7 @@ describe("notification provider adapters (mocked HTTP - no live provider contact
     const provider = new ResendEmailTransport("re_test_key", "notifications@example.com");
     await provider.send("user@example.com", "Hello", "<p>Hi</p>");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://api.resend.com/emails");
     expect(init?.method).toBe("POST");
     expect(init?.headers).toMatchObject({ authorization: "Bearer re_test_key" });
@@ -71,7 +71,7 @@ describe("notification provider adapters (mocked HTTP - no live provider contact
     const provider = new Msg91SmsProvider("test-auth-key", "test-flow-id");
     await provider.send({ to: "+14155550123", title: "Test", body: "Body" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://control.msg91.com/api/v5/flow");
     expect(init?.headers).toMatchObject({ authkey: "test-auth-key" });
     const body = JSON.parse(init?.body as string);
@@ -94,9 +94,9 @@ describe("notification provider adapters (mocked HTTP - no live provider contact
     const provider = new FirebasePushProvider({ project_id: "my-project", client_email: "sa@my-project.iam.gserviceaccount.com", private_key: "-----BEGIN PRIVATE KEY-----\nfakepkey\n-----END PRIVATE KEY-----\n" });
     await provider.send({ to: "fcm-token-123", title: "Deal update", body: "Your deal has been updated." });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [oauthUrl] = fetchMock.mock.calls[0];
+    const [oauthUrl] = fetchMock.mock.calls[0]!;
     expect(oauthUrl).toContain("oauth2.googleapis.com/token");
-    const [fcmUrl, fcmInit] = fetchMock.mock.calls[1];
+    const [fcmUrl, fcmInit] = fetchMock.mock.calls[1]!;
     expect(fcmUrl).toContain("fcm.googleapis.com/v1/projects/my-project/messages:send");
     expect(fcmInit?.headers).toMatchObject({ authorization: "Bearer ya29.token" });
     const body = JSON.parse(fcmInit?.body as string);

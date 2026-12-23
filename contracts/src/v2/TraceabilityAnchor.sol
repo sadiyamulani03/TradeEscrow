@@ -38,6 +38,7 @@ contract TraceabilityAnchor {
         bool exists;
     }
     mapping(bytes32 => Product) public products;
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event ProductRegistered(bytes32 indexed productId, bytes32 indexed dealId, address exporter, address importer);
     event CheckpointAnchored(
         bytes32 indexed productId,
@@ -67,6 +68,7 @@ contract TraceabilityAnchor {
 
     function transferOwnership(address nextOwner) external onlyOwner {
         if (nextOwner == address(0)) revert InvalidInput();
+        emit OwnershipTransferred(owner, nextOwner);
         owner = nextOwner;
     }
 

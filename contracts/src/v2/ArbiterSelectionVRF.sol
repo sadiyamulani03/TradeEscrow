@@ -3,6 +3,7 @@ pragma solidity 0.8.20;
 
 import {IdentityArbiterRegistry} from "./IdentityArbiterRegistry.sol";
 import {IArbiterSelectionV2} from "./TradeEscrowV2.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 interface IArbiterSelectionReceiver {
     function onArbiterSelected(uint256 requestId, address arbiter) external;
@@ -23,7 +24,7 @@ interface IVRFCoordinatorV2Plus {
 /// @title ArbiterSelectionVRF
 /// @notice Snapshots an eligible vetted pool and uses Chainlink VRF v2.5 to select one arbiter.
 /// @dev Configure the official coordinator/key hash/subscription for the target network at deployment.
-contract ArbiterSelectionVRF is IArbiterSelectionV2 {
+contract ArbiterSelectionVRF is IArbiterSelectionV2, ReentrancyGuard {
     struct Selection {
         address exporter;
         address importer;
@@ -31,7 +32,7 @@ contract ArbiterSelectionVRF is IArbiterSelectionV2 {
         bool fulfilled;
     }
     mapping(uint256 => bytes32[]) private requestSkills;
-    address public owner;
+    address public immutable owner;
     address public immutable coordinator;
     address public escrowRequester;
     IdentityArbiterRegistry public immutable registry;
@@ -111,6 +112,7 @@ contract ArbiterSelectionVRF is IArbiterSelectionV2 {
     /// @param requiredSkills Hashes such as keccak256("electronics"). The complete registry pool is snapshotted.
     function requestSelection(address exporter, address importer, bytes32[] calldata requiredSkills)
         external
+        nonReentrant
         returns (uint256 requestId)
     {
         if (msg.sender != escrowRequester) revert Unauthorized();

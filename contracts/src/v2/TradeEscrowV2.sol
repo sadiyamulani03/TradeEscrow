@@ -166,7 +166,7 @@ contract TradeEscrowV2 is ReentrancyGuard, Ownable2Step, Pausable, IArbiterSelec
         uint40 disputeWindow,
         bytes32 salt,
         bytes32[] calldata requiredSkills
-    ) external whenNotPaused returns (uint256 requestId) {
+    ) external whenNotPaused nonReentrant returns (uint256 requestId) {
         address exporter = msg.sender;
         if (
             importer == address(0) || importer == exporter || amount == 0 || amount > type(uint96).max
