@@ -31,7 +31,11 @@ describe("MySQL schema and migrations", () => {
 
   it("created every table with the expected columns", async () => {
     const t = await rows<{ TABLE_NAME: string }>(db, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY 1");
-    expect(t.map((x) => x.TABLE_NAME)).toEqual(["deal_meta", "deals", "email_notifications", "events", "kv", "nonces", "schema_migrations"]);
+    expect(t.map((x) => x.TABLE_NAME)).toEqual([
+      "deal_meta", "deals", "email_notifications", "events",
+      "identity_role_credentials", "identity_subjects", "identity_wallets",
+      "kv", "nonces", "schema_migrations",
+    ]);
     const amount = await one<{ COLUMN_TYPE: string }>(db, "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deals' AND COLUMN_NAME = 'amount'");
     expect(amount!.COLUMN_TYPE).toMatch(/decimal\(30,0\)/i);
     const engines = await rows<{ ENGINE: string }>(db, "SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()");
@@ -48,7 +52,7 @@ describe("MySQL schema and migrations", () => {
     const fresh = await createTestDbRaw();
     try {
       const results = await Promise.all([migrate(fresh.pool), migrate(fresh.pool), migrate(fresh.pool)]);
-      expect(results.flat()).toEqual([1, 2]); // applied exactly once across all callers
+      expect(results.flat()).toEqual(MIGRATIONS.map((m) => m.id)); // every migration applied exactly once across all callers
     } finally { await fresh.drop(); }
   });
 
@@ -118,7 +122,6 @@ describe("event application", () => {
     expect(d).toMatchObject({ status: "Resolved", shippedAt: 1700000003, disputedAt: 1700000004, evidenceHash: `0x${"ab".repeat(32)}` });
     expect(d.settlement).toEqual({ importerBps: 3000, toImporter: "30000", toExporter: "69300", fee: "700", byTimeout: false });
     expect((await one<{ fee_paid: string }>(db, "SELECT fee_paid FROM deals WHERE id = ?", [ID]))!.fee_paid).toBe("700");
-    // JSON column is queryable with MySQL's own JSON functions
     const j = await one<{ b: number }>(db, "SELECT JSON_EXTRACT(settlement, '$.importerBps') AS b FROM deals WHERE id = ?", [ID]);
     expect(Number(j!.b)).toBe(3000);
   });
@@ -169,7 +172,7 @@ describe("sign-in nonces", () => {
     const a = await issueNonce(db, 1000), b = await issueNonce(db, 1000);
     expect(a).not.toBe(b);
     expect(a).toMatch(/^[0-9a-f]{32}$/);
-    await issueNonce(db, 1000 + 601); // 10 min TTL passed: earlier ones purged
+    await issueNonce(db, 1000 + 601);
     const left = await rows(db, "SELECT nonce FROM nonces WHERE expires_at < ?", [1000 + 601]);
     expect(left).toHaveLength(0);
   });
@@ -182,6 +185,6 @@ describe("SQL injection resistance", () => {
     expect(await kvGet(db, "evil")).toBe(evil);
     const none = await rows(db, "SELECT * FROM deals WHERE exporter = ?", [evil]);
     expect(none).toEqual([]);
-    expect((await rows(db, "SELECT COUNT(*) AS n FROM deals"))[0]).toBeDefined(); // table still exists
+    expect((await rows(db, "SELECT COUNT(*) AS n FROM deals"))[0]).toBeDefined();
   });
 });
