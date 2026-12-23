@@ -11,6 +11,8 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
+import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, registerProofedIdentity, reviewRoleCredential } from "./identity.js";
+import type { IdentityProofingConfig } from "./identity-provider.js";
 import { EmailNotifier } from "./email.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
@@ -24,6 +26,7 @@ export interface AppContext {
   client: PublicClient;
   indexer: Indexer;
   emailNotifier: EmailNotifier;
+  identityProofing?: IdentityProofingConfig;
   logger?: boolean | object;
 }
 
@@ -421,6 +424,126 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       [g.id, b.title ?? null, b.goods ?? null, b.invoiceRef ?? null, b.notes ?? null, g.user, Math.floor(Date.now() / 1000)],
     );
     return { ok: true };
+  });
+
+
+
+  app.post("/api/identity/verify", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Sign in with your wallet before verifying identity" });
+    if (!ctx.identityProofing) {
+      return reply.code(503).send({ error: "Identity proofing is not configured. No identity will be issued until a trusted provider is connected." });
+    }
+    const body = z.object({ proof: z.string().min(1).max(8000) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "A valid provider proof is required" });
+    try {
+      const identity = await registerProofedIdentity(db, ctx.identityProofing, { proof: body.data.proof, wallet: user });
+      return reply.code(201).send({ ok: true, identity });
+    } catch (err) {
+      if (err instanceof IdentityError) {
+        const status = err.code === "WALLET_ALREADY_LINKED" ? 409
+          : err.code === "INVALID_WALLET" || err.code === "INVALID_REVIEW" ? 400
+          : 403;
+        return reply.code(status).send({ error: err.message, code: err.code });
+      }
+      req.log.error(err, "trusted identity proof verification failed");
+      return reply.code(502).send({ error: "The identity proof could not be verified" });
+    }
+  });
+
+  // ───────── verified identity registry (provider-issued identities only) ─────────
+  app.get("/api/identity/me", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Sign in with your wallet first" });
+    const identity = await getIdentityForWallet(db, user);
+    if (!identity) return reply.code(404).send({ error: "No verified identity is linked to this wallet" });
+    return { identity };
+  });
+
+  app.post("/api/identity/wallets", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Sign in with your existing wallet first" });
+    const body = VerifyBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid SIWE message or signature" });
+
+    try {
+      const candidate = await verifySiwe({
+        db, client, message: body.data.message, signature: body.data.signature as `0x${string}`,
+        allowedDomains: cfg.siweDomains, chainId: cfg.chain.id,
+      });
+      if (candidate.toLowerCase() === user.toLowerCase()) {
+        return reply.code(400).send({ error: "The new wallet must differ from the signed-in wallet" });
+      }
+      const linked = await linkVerifiedWallet(db, user, candidate);
+      return reply.code(201).send({ ok: true, wallet: linked });
+    } catch (err) {
+      if (err instanceof AuthError) return reply.code(401).send({ error: err.message });
+      if (err instanceof IdentityError) {
+        const status = err.code === "NOT_VERIFIED" ? 403 : err.code === "NOT_FOUND" ? 404 : 409;
+        return reply.code(status).send({ error: err.message, code: err.code });
+      }
+      req.log.error(err);
+      return reply.code(500).send({ error: "Could not link wallet" });
+    }
+  });
+
+
+  const RoleReviewBody = z.object({
+    decision: z.enum(["approved", "rejected"]),
+    reason: z.string().trim().min(8).max(1000),
+    expiresAt: z.number().int().positive().optional(),
+  });
+
+  async function requireIdentityReviewer(req: FastifyRequest, reply: import("fastify").FastifyReply): Promise<string | null> {
+    const user = await currentUser(req);
+    if (!user) {
+      reply.code(401).send({ error: "Sign in with an authorized reviewer wallet" });
+      return null;
+    }
+    if (!cfg.identityReviewerWallets.includes(user.toLowerCase())) {
+      reply.code(403).send({ error: "This wallet is not authorized to review identity credentials" });
+      return null;
+    }
+    return user.toLowerCase();
+  }
+
+  // Reviewer queue returns no private evidence references or identity documents.
+  app.get("/api/identity/reviews/pending", async (req, reply) => {
+    const reviewer = await requireIdentityReviewer(req, reply);
+    if (!reviewer) return;
+    return { reviews: await listPendingRoleReviews(db) };
+  });
+
+  app.post("/api/identity/roles/:id/review", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const reviewer = await requireIdentityReviewer(req, reply);
+    if (!reviewer) return;
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid role credential ID" });
+    const body = RoleReviewBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid review decision", details: body.error.flatten().fieldErrors });
+    if (body.data.decision === "approved" && body.data.expiresAt === undefined) {
+      return reply.code(400).send({ error: "An expiry timestamp is required when approving a role credential" });
+    }
+    try {
+      const result = await reviewRoleCredential(db, {
+        credentialId: id.data,
+        reviewerWallet: reviewer,
+        decision: body.data.decision,
+        reason: body.data.reason,
+        expiresAt: body.data.expiresAt,
+      });
+      return { ok: true, review: result };
+    } catch (err) {
+      if (err instanceof IdentityError) {
+        const status = err.code === "FORBIDDEN" ? 403
+          : err.code === "NOT_FOUND" ? 404
+          : err.code === "INVALID_REVIEW" || err.code === "INVALID_WALLET" ? 400
+          : 409;
+        return reply.code(status).send({ error: err.message, code: err.code });
+      }
+      req.log.error(err);
+      return reply.code(500).send({ error: "Could not review role credential" });
+    }
   });
 
   return app;

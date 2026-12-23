@@ -33,7 +33,7 @@ describe("MySQL schema and migrations", () => {
     const t = await rows<{ TABLE_NAME: string }>(db, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY 1");
     expect(t.map((x) => x.TABLE_NAME)).toEqual([
       "deal_meta", "deals", "email_notifications", "events",
-      "identity_role_credentials", "identity_subjects", "identity_wallets",
+      "identity_role_credentials", "identity_role_review_events", "identity_subjects", "identity_wallets",
       "kv", "nonces", "schema_migrations",
     ]);
     const amount = await one<{ COLUMN_TYPE: string }>(db, "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deals' AND COLUMN_NAME = 'amount'");
