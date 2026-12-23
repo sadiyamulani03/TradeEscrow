@@ -26,6 +26,7 @@ export interface AppContext {
   client: PublicClient;
   indexer: Indexer;
   emailNotifier: EmailNotifier;
+  identityProofing?: IdentityProofingConfig;
   logger?: boolean | object;
 }
 
