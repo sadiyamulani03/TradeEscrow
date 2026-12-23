@@ -31,6 +31,8 @@ export const CHAIN: Chain = SUPPORTED[CHAIN_ID] ?? polygonAmoy;
 const addr = (v: string | undefined) => (v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as `0x${string}`) : null);
 export const ESCROW = addr(process.env.NEXT_PUBLIC_ESCROW_ADDRESS);
 export const TOKEN = addr(process.env.NEXT_PUBLIC_TOKEN_ADDRESS);
+export const TRACEABILITY_ANCHOR = addr(process.env.NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS);
+export const ESCROW_V2 = addr(process.env.NEXT_PUBLIC_ESCROW_V2_ADDRESS);
 export const DEPLOYED = ESCROW !== null && TOKEN !== null;
 
 export const RPC_URL = envOrFallback(process.env.NEXT_PUBLIC_RPC_URL, CHAIN.rpcUrls.default.http[0]!);

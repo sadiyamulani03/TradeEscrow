@@ -126,18 +126,14 @@ export function Providers({ children }: { children: ReactNode }) {
   }, [adapter, appkitConfigured, projectId, networks]);
 
   if (!appkitConfigured) {
-    // No configured Reown Project ID: show a clear configuration error instead of
-    // rendering AppKit hooks. External wallets still work via fallback config.
+    // No configured Reown Project ID: the core app remains usable through the
+    // injected, Coinbase, and optional WalletConnect connectors in fallbackConfig.
     return (
       <WagmiProvider config={fallbackConfig}>
         <QueryClientProvider client={qc}>
-          <div className="mx-auto max-w-md px-6 py-12 text-center text-steel">
-            <h2 className="text-lg font-medium">TradeEscrow is not configured</h2>
-            <p className="mt-2 text-sm">
-              Set <code>NEXT_PUBLIC_REOWN_PROJECT_ID</code> to enable Reown AppKit
-              login (Google / Email OTP) and embedded Ethereum wallets.
-            </p>
-          </div>
+          <ToastProvider>
+            <SessionProvider>{children}</SessionProvider>
+          </ToastProvider>
         </QueryClientProvider>
       </WagmiProvider>
     );
