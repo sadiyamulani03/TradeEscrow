@@ -119,3 +119,21 @@ CREATE TABLE IF NOT EXISTS identity_role_credentials (
   CONSTRAINT identity_roles_identity_fk FOREIGN KEY (identity_id)
     REFERENCES identity_subjects (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS identity_role_review_events (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  credential_id   BIGINT UNSIGNED NOT NULL,
+  identity_id     BIGINT UNSIGNED NOT NULL,
+  reviewer_wallet CHAR(42)        NOT NULL,
+  from_status     ENUM('pending','approved','rejected','suspended','revoked','expired') NOT NULL,
+  to_status       ENUM('approved','rejected') NOT NULL,
+  reason          VARCHAR(1000)   NOT NULL,
+  occurred_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  KEY identity_review_credential (credential_id, occurred_at),
+  KEY identity_review_identity (identity_id, occurred_at),
+  CONSTRAINT identity_review_credential_fk FOREIGN KEY (credential_id)
+    REFERENCES identity_role_credentials (id) ON DELETE RESTRICT,
+  CONSTRAINT identity_review_identity_fk FOREIGN KEY (identity_id)
+    REFERENCES identity_subjects (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
