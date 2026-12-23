@@ -73,3 +73,49 @@ CREATE TABLE IF NOT EXISTS email_notifications (
   PRIMARY KEY (id),
   KEY email_notifications_deal_event (deal_id, event)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS identity_subjects (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  issuer          VARCHAR(160)    NOT NULL,
+  subject_hash    CHAR(64)        NOT NULL,
+  did             VARCHAR(255)    NOT NULL,
+  status          ENUM('pending','verified','suspended','revoked') NOT NULL DEFAULT 'pending',
+  created_at      BIGINT UNSIGNED NOT NULL,
+  verified_at     BIGINT UNSIGNED NULL,
+  updated_at      BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY identity_subject_issuer_subject (issuer, subject_hash),
+  UNIQUE KEY identity_subject_did (did)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS identity_wallets (
+  wallet_address  CHAR(42)        NOT NULL,
+  identity_id     BIGINT UNSIGNED NOT NULL,
+  linked_at       BIGINT UNSIGNED NOT NULL,
+  verified_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (wallet_address),
+  KEY identity_wallets_identity (identity_id),
+  CONSTRAINT identity_wallets_identity_fk FOREIGN KEY (identity_id)
+    REFERENCES identity_subjects (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS identity_role_credentials (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  identity_id     BIGINT UNSIGNED NOT NULL,
+  role            ENUM('importer','exporter','arbiter') NOT NULL,
+  status          ENUM('pending','approved','rejected','suspended','revoked','expired') NOT NULL DEFAULT 'pending',
+  issuer          VARCHAR(160)    NOT NULL,
+  credential_ref  VARCHAR(255)    NULL,
+  evidence_ref    VARCHAR(255)    NULL,
+  issued_at       BIGINT UNSIGNED NULL,
+  expires_at      BIGINT UNSIGNED NULL,
+  reviewed_by     VARCHAR(160)    NULL,
+  reviewed_at     BIGINT UNSIGNED NULL,
+  created_at      BIGINT UNSIGNED NOT NULL,
+  updated_at      BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  KEY identity_roles_identity_status (identity_id, status),
+  KEY identity_roles_role_status_expiry (role, status, expires_at),
+  CONSTRAINT identity_roles_identity_fk FOREIGN KEY (identity_id)
+    REFERENCES identity_subjects (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
