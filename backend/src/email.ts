@@ -32,16 +32,49 @@ export class NoopEmailProvider implements EmailProvider {
   }
 }
 
-/** Resend email provider (used by the notification delivery worker). */
-export class ResendEmailProvider {
+/** Resend email provider backed by the Resend REST API (no SDK dependency). */
+export class ResendEmailProvider implements EmailProvider {
   readonly name = "resend";
-  constructor(private readonly apiKey: string, private readonly from: string) {
+  private readonly apiKey: string;
+  private readonly from: string;
+
+  constructor(apiKey: string, from: string) {
     if (!apiKey || !from) throw new Error("Resend requires an API key and verified sender address");
+    this.apiKey = apiKey;
+    this.from = from;
   }
-  async send(message: { to: string; dealId: string; event: string; summary: string }): Promise<void> {
-    // No real send until credentials are configured; this is invoked only when
-    // EMAIL_PROVIDER=resend with RESEND_API_KEY and RESEND_FROM_EMAIL set.
-    throw new Error("Resend email provider is not wired to a real HTTP client; use a mock in tests");
+
+  async send(payload: EmailPayload): Promise<void> {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${this.apiKey}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        from: this.from,
+        to: [payload.to],
+        subject: `TradeEscrow · ${payload.summary}`,
+        html: this.renderHtml(payload),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 500);
+      throw new Error(`Resend email delivery failed (${response.status}): ${detail}`);
+    }
+  }
+
+  private renderHtml(p: EmailPayload): string {
+    const dealLink = p.exploredUrl ? `<a href="${p.exploredUrl}">view deal</a>` : "";
+    return `
+      <h2>TradeEscrow notification</h2>
+      <p>${p.summary}</p>
+      <p>Deal: <code>${p.dealId}</code>${dealLink ? ` · ${dealLink}` : ""}</p>
+      ${p.dealAmount ? `<p>Amount: ${p.dealAmount} ${p.tokenSymbol ?? ""}</p>` : ""}
+      <hr />
+      <p style="font-size:11px;color:#666">You received this because you are a participant in TradeEscrow deal ${p.dealId}.</p>
+    `;
   }
 }
 
