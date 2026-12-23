@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { exec, one, type Pool } from "../src/db.js";
-import { getIdentityForWallet, linkVerifiedWallet } from "../src/identity.js";
+import { getIdentityForWallet, linkVerifiedWallet, reviewRoleCredential } from "../src/identity.js";
 import { createTestDb } from "./helpers.js";
 
 let tdb: Awaited<ReturnType<typeof createTestDb>>;
