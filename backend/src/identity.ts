@@ -5,7 +5,7 @@ export type RoleStatus = "pending" | "approved" | "rejected" | "suspended" | "re
 export type IdentityRole = "importer" | "exporter" | "arbiter";
 
 export class IdentityError extends Error {
-  constructor(message: string, readonly code: "NOT_FOUND" | "NOT_VERIFIED" | "WALLET_ALREADY_LINKED" | "INVALID_WALLET" = "NOT_FOUND") {
+  constructor(message: string, readonly code: "NOT_FOUND" | "NOT_VERIFIED" | "WALLET_ALREADY_LINKED" | "INVALID_WALLET" | "FORBIDDEN" | "INVALID_REVIEW" = "NOT_FOUND") {
     super(message);
     this.name = "IdentityError";
   }
@@ -180,17 +180,17 @@ export async function reviewRoleCredential(
   const reviewer = input.reviewerWallet.toLowerCase();
   const now = input.now ?? Math.floor(Date.now() / 1000);
   if (!Number.isSafeInteger(input.credentialId) || input.credentialId <= 0) {
-    throw new IdentityError("Invalid role credential ID.", "INVALID_WALLET");
+    throw new IdentityError("Invalid role credential ID.", "INVALID_REVIEW");
   }
   if (!/^0x[0-9a-f]{40}$/.test(reviewer)) {
     throw new IdentityError("Invalid reviewer wallet.", "INVALID_WALLET");
   }
   const reason = input.reason.trim();
   if (reason.length < 8 || reason.length > 1000) {
-    throw new IdentityError("A review reason of 8–1000 characters is required.", "INVALID_WALLET");
+    throw new IdentityError("A review reason of 8–1000 characters is required.", "INVALID_REVIEW");
   }
   if (input.decision === "approved" && (!Number.isSafeInteger(input.expiresAt) || (input.expiresAt ?? 0) <= now)) {
-    throw new IdentityError("Approved credentials require a future expiry timestamp.", "INVALID_WALLET");
+    throw new IdentityError("Approved credentials require a future expiry timestamp.", "INVALID_REVIEW");
   }
 
   return tx(pool, async (connection) => {
@@ -224,7 +224,7 @@ export async function reviewRoleCredential(
       [credential.identity_id, reviewer],
     );
     if (controlsSubject) {
-      throw new IdentityError("A reviewer cannot review their own identity.", "NOT_VERIFIED");
+      throw new IdentityError("A reviewer cannot review their own identity.", "FORBIDDEN");
     }
 
     await exec(
