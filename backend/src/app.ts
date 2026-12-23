@@ -11,6 +11,7 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
+import { getIdentityForWallet, IdentityError, linkVerifiedWallet } from "./identity.js";
 import { EmailNotifier } from "./email.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
@@ -421,6 +422,43 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       [g.id, b.title ?? null, b.goods ?? null, b.invoiceRef ?? null, b.notes ?? null, g.user, Math.floor(Date.now() / 1000)],
     );
     return { ok: true };
+  });
+
+
+  // ───────── verified identity registry (provider-issued identities only) ─────────
+  app.get("/api/identity/me", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Sign in with your wallet first" });
+    const identity = await getIdentityForWallet(db, user);
+    if (!identity) return reply.code(404).send({ error: "No verified identity is linked to this wallet" });
+    return { identity };
+  });
+
+  app.post("/api/identity/wallets", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Sign in with your existing wallet first" });
+    const body = VerifyBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid SIWE message or signature" });
+
+    try {
+      const candidate = await verifySiwe({
+        db, client, message: body.data.message, signature: body.data.signature as `0x${string}`,
+        allowedDomains: cfg.siweDomains, chainId: cfg.chain.id,
+      });
+      if (candidate.toLowerCase() === user.toLowerCase()) {
+        return reply.code(400).send({ error: "The new wallet must differ from the signed-in wallet" });
+      }
+      const linked = await linkVerifiedWallet(db, user, candidate);
+      return reply.code(201).send({ ok: true, wallet: linked });
+    } catch (err) {
+      if (err instanceof AuthError) return reply.code(401).send({ error: err.message });
+      if (err instanceof IdentityError) {
+        const status = err.code === "NOT_VERIFIED" ? 403 : err.code === "NOT_FOUND" ? 404 : 409;
+        return reply.code(status).send({ error: err.message, code: err.code });
+      }
+      req.log.error(err);
+      return reply.code(500).send({ error: "Could not link wallet" });
+    }
   });
 
   return app;
