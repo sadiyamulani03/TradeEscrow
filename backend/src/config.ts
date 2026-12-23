@@ -53,6 +53,15 @@ const EnvSchema = z.object({
   SMTP_FROM: z.string().email().optional(),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM_EMAIL: z.string().email().optional(),
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_FLOW_TEMPLATE_ID: z.string().optional(),
+  // Push notifications (FCM HTTP v1).
+  FCM_SERVICE_ACCOUNT_JSON: z.string().optional(),
+  // V2 escrow indexer (parallel versioned contract; does not touch V1).
+  V2_ESCROW_ADDRESS: address.optional(),
+  V2_START_BLOCK: z.coerce.number().int().min(0).optional(),
+  // Traceability anchor (on-chain product checkpoint commitments).
+  TRACEABILITY_ANCHOR_ADDRESS: address.optional(),
 });
 
 export interface Config {
@@ -85,6 +94,11 @@ export interface Config {
   smtpFrom: string | null;
   resendApiKey: string | null;
   resendFromEmail: string | null;
+  msg91AuthKey: string | null;
+  msg91FlowTemplateId: string | null;
+  fcmServiceAccountJson: string | null;
+  v2Deployment: { escrow: `0x${string}`; startBlock: number } | null;
+  traceabilityAnchorAddress: `0x${string}` | null;
   deployment: Deployment;
 }
 
@@ -139,6 +153,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  const v2Deployment = e.V2_ESCROW_ADDRESS ? { escrow: e.V2_ESCROW_ADDRESS as `0x${string}`, startBlock: e.V2_START_BLOCK ?? 0 } : null;
+  if (e.NODE_ENV === "production" && v2Deployment && v2Deployment.startBlock === 0) {
+    throw new Error("V2_START_BLOCK must be set to the V2 escrow deployment block in production.");
+  }
+
   return {
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
@@ -169,6 +188,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     smtpFrom: e.SMTP_FROM ?? null,
     resendApiKey: e.RESEND_API_KEY ?? null,
     resendFromEmail: e.RESEND_FROM_EMAIL ?? null,
+    msg91AuthKey: e.MSG91_AUTH_KEY ?? null,
+    msg91FlowTemplateId: e.MSG91_FLOW_TEMPLATE_ID ?? null,
+    fcmServiceAccountJson: e.FCM_SERVICE_ACCOUNT_JSON ?? null,
+    v2Deployment,
+    traceabilityAnchorAddress: (e.TRACEABILITY_ANCHOR_ADDRESS as `0x${string}` | undefined) ?? null,
     deployment,
   };
 }

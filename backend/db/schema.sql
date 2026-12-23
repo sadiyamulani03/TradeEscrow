@@ -137,3 +137,66 @@ CREATE TABLE IF NOT EXISTS identity_role_review_events (
   CONSTRAINT identity_review_identity_fk FOREIGN KEY (identity_id)
     REFERENCES identity_subjects (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE events ADD COLUMN contract_address CHAR(42) NULL;
+
+CREATE INDEX events_contract ON events(contract_address);
+
+ALTER TABLE deals ADD COLUMN contract_address CHAR(42) NULL;
+
+CREATE INDEX deals_contract ON deals(contract_address);
+
+CREATE TABLE IF NOT EXISTS in_app_notifications (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  deal_id     CHAR(66)        NOT NULL,
+  event       VARCHAR(40)     NOT NULL,
+  recipient   CHAR(42)        NOT NULL,
+  title       VARCHAR(160)    NOT NULL,
+  message     TEXT            NOT NULL,
+  created_at  BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  KEY in_app_notifications_deal (deal_id),
+  KEY in_app_notifications_recipient (recipient, created_at),
+  UNIQUE KEY in_app_notifications_unique (deal_id, event, recipient)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS notification_contacts (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  wallet_address  CHAR(42)        NOT NULL,
+  channel         ENUM('email','sms','push') NOT NULL,
+  destination     VARCHAR(255)    NOT NULL,
+  enabled         BOOLEAN       NOT NULL DEFAULT TRUE,
+  verified_at     BIGINT UNSIGNED NULL,
+  consent_at      BIGINT UNSIGNED NULL,
+  created_at      BIGINT UNSIGNED NOT NULL,
+  updated_at      BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY notification_contact_unique (wallet_address, channel, destination),
+  KEY notification_contacts_wallet (wallet_address, enabled, verified_at, consent_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  notification_id  BIGINT UNSIGNED NOT NULL,
+  contact_id       BIGINT UNSIGNED NOT NULL,
+  channel          ENUM('email','sms','push') NOT NULL,
+  destination      VARCHAR(255)    NOT NULL,
+  title            VARCHAR(160)    NOT NULL,
+  message          TEXT            NOT NULL,
+  deal_id          CHAR(66)        NOT NULL,
+  status           ENUM('pending','sending','sent','failed') NOT NULL DEFAULT 'pending',
+  attempts         SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  max_attempts     SMALLINT UNSIGNED NOT NULL DEFAULT 5,
+  next_attempt_at  BIGINT UNSIGNED NOT NULL,
+  last_error       TEXT NULL,
+  provider         VARCHAR(32) NULL,
+  sent_at          BIGINT UNSIGNED NULL,
+  created_at       BIGINT UNSIGNED NOT NULL,
+  updated_at       BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY notification_delivery_unique (notification_id, contact_id),
+  KEY notification_deliveries_due (status, next_attempt_at),
+  KEY notification_deliveries_contact (contact_id),
+  CONSTRAINT notification_deliveries_notification_fk FOREIGN KEY (notification_id) REFERENCES in_app_notifications (id) ON DELETE CASCADE,
+  CONSTRAINT notification_deliveries_contact_fk FOREIGN KEY (contact_id) REFERENCES notification_contacts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

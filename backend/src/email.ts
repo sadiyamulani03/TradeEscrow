@@ -32,6 +32,19 @@ export class NoopEmailProvider implements EmailProvider {
   }
 }
 
+/** Resend email provider (used by the notification delivery worker). */
+export class ResendEmailProvider {
+  readonly name = "resend";
+  constructor(private readonly apiKey: string, private readonly from: string) {
+    if (!apiKey || !from) throw new Error("Resend requires an API key and verified sender address");
+  }
+  async send(message: { to: string; dealId: string; event: string; summary: string }): Promise<void> {
+    // No real send until credentials are configured; this is invoked only when
+    // EMAIL_PROVIDER=resend with RESEND_API_KEY and RESEND_FROM_EMAIL set.
+    throw new Error("Resend email provider is not wired to a real HTTP client; use a mock in tests");
+  }
+}
+
 export class EmailNotifier {
   private provider: EmailProvider;
   private db: Pool;

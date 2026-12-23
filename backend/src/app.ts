@@ -14,6 +14,7 @@ import { AuthError, issueNonce, verifySiwe } from "./auth.js";
 import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, registerProofedIdentity, reviewRoleCredential } from "./identity.js";
 import type { IdentityProofingConfig } from "./identity-provider.js";
 import { EmailNotifier } from "./email.js";
+import type { DeliveryProvider } from "./providers.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
@@ -25,7 +26,12 @@ export interface AppContext {
   db: Pool;
   client: PublicClient;
   indexer: Indexer;
+  v2Indexer?: Indexer | null;
   emailNotifier: EmailNotifier;
+  notificationSetup?: {
+    sendEmail?: (to: string, code: string) => Promise<void>;
+    sms?: DeliveryProvider | null;
+  };
   identityProofing?: IdentityProofingConfig;
   logger?: boolean | object;
 }
@@ -62,7 +68,7 @@ const VerifyBody = z.object({
 });
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
-  const { cfg, db, client, indexer, emailNotifier } = ctx;
+  const { cfg, db, client, indexer, v2Indexer, emailNotifier, notificationSetup } = ctx;
   const app = Fastify({
     logger: ctx.logger ?? (cfg.nodeEnv === "test" ? false : { redact: ["req.headers.cookie", "req.headers.authorization"] }),
     trustProxy: true,
@@ -127,7 +133,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const st = indexer.status();
     if (dep.deployed && st.lag !== null && st.lag > cfg.confirmations + 100) problems.push(`indexer lagging (${st.lag} blocks)`);
     if (st.lastError) problems.push(`indexer error: ${st.lastError}`);
-    return reply.code(problems.length ? 503 : 200).send({ ready: problems.length === 0, problems, indexer: st });
+    const v2St = v2Indexer ? v2Indexer.status() : null;
+    if (cfg.v2Deployment && v2St && v2St.lastError) problems.push(`V2 indexer error: ${v2St.lastError}`);
+    if (cfg.v2Deployment && v2St && v2St.lag !== null && v2St.lag > cfg.confirmations + 100) problems.push(`V2 indexer lagging (${v2St.lag} blocks)`);
+    return reply.code(problems.length ? 503 : 200).send({ ready: problems.length === 0, problems, indexer: st, v2Indexer: v2St });
   });
 
   // ───────── public chain config ─────────
@@ -142,6 +151,19 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     explorer: dep.explorer || cfg.chain.blockExplorers?.default.url || "",
     confirmations: cfg.confirmations,
     indexer: indexer.status(),
+    v2: {
+      deployed: !!cfg.v2Deployment,
+      escrow: cfg.v2Deployment ? cfg.v2Deployment.escrow : null,
+      startBlock: cfg.v2Deployment ? cfg.v2Deployment.startBlock : 0,
+      indexer: v2Indexer ? v2Indexer.status() : null,
+    },
+    traceabilityAnchor: cfg.traceabilityAnchorAddress ?? null,
+    notifications: {
+      email: !!emailNotifier,
+      emailProvider: cfg.emailProvider,
+      sms: !!notificationSetup?.sms,
+      push: false, // browser push token enrollment not yet wired
+    },
   }));
 
   // ───────── targeted deal persistence ─────────

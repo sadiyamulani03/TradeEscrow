@@ -1,4 +1,4 @@
-import { exec, parseJson, rows, type Q } from "./db.js";
+import { exec, one, parseJson, rows, type Q } from "./db.js";
 
 export const STATUS = [
   "None", "Unfunded", "Funded", "Shipped", "Released", "Reclaimed", "Disputed", "Resolved", "Cancelled",
@@ -14,9 +14,26 @@ export interface IndexedEvent {
   dealId: string;
   name: string;
   args: Record<string, string>; // bigints serialised as decimal strings
+  sourceAddress?: string | null;
 }
 
 const lower = (s: string) => s.toLowerCase();
+
+/** One indexed escrow event -> the in-app notifications it should create. */
+const NOTIFICATIONS: Record<string, {
+  title: string;
+  message: string;
+  recipients: (deal: { exporter: string; importer: string; arbiter: string }) => string[];
+}> = {
+  DealOpened: { title: "New escrow deal", message: "A new TradeEscrow deal has been opened.", recipients: (d) => [d.exporter, d.importer, d.arbiter] },
+  DealFunded: { title: "Escrow funded", message: "The importer has funded the escrow.", recipients: (d) => [d.exporter, d.importer] },
+  DealShipped: { title: "Shipment recorded", message: "The exporter has recorded shipment evidence.", recipients: (d) => [d.exporter, d.importer] },
+  DealReleased: { title: "Payment released", message: "The escrow payment has been released.", recipients: (d) => [d.exporter, d.importer] },
+  DealReclaimed: { title: "Escrow refunded", message: "The escrow has been refunded to the importer.", recipients: (d) => [d.exporter, d.importer] },
+  DealDisputed: { title: "Dispute raised", message: "A dispute has been raised. The assigned arbiter should review the case.", recipients: (d) => [d.exporter, d.importer, d.arbiter] },
+  DealResolved: { title: "Dispute resolved", message: "The arbiter or timeout process has settled the dispute.", recipients: (d) => [d.exporter, d.importer, d.arbiter] },
+  DealCancelled: { title: "Deal cancelled", message: "The escrow deal was cancelled before funding.", recipients: (d) => [d.exporter, d.importer] },
+};
 
 /** Apply one event to the deals table. Deterministic, so it can be replayed after a reorg. */
 export async function applyEvent(q: Q, ev: IndexedEvent): Promise<void> {
@@ -30,12 +47,12 @@ export async function applyEvent(q: Q, ev: IndexedEvent): Promise<void> {
         q,
         `REPLACE INTO deals
           (id, exporter, importer, arbiter, amount, export_deadline, dispute_window, fee_bps, status,
-           opened_block, opened_at, updated_block, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Unfunded', ?, ?, ?, ?)`,
+           opened_block, opened_at, updated_block, updated_at, contract_address)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Unfunded', ?, ?, ?, ?, ?)`,
         [
           ev.dealId, lower(a.exporter!), lower(a.importer!), lower(a.arbiter!), a.amount!,
           Number(a.exportDeadline), Number(a.disputeWindow), Number(a.feeBps),
-          ev.blockNumber, ev.blockTime, ev.blockNumber, ev.blockTime,
+          ev.blockNumber, ev.blockTime, ev.blockNumber, ev.blockTime, ev.sourceAddress ?? null,
         ],
       );
       break;
@@ -69,6 +86,21 @@ export async function applyEvent(q: Q, ev: IndexedEvent): Promise<void> {
       break;
     default:
       break;
+  }
+
+  const copy = NOTIFICATIONS[ev.name];
+  if (copy) {
+    const deal = await one<{ exporter: string; importer: string; arbiter: string }>(
+      q, "SELECT exporter, importer, arbiter FROM deals WHERE id = ?", [ev.dealId]);
+    if (deal) {
+      const now = ev.blockTime;
+      for (const recipient of [...new Set(copy.recipients(deal).map(lower))]) {
+        await exec(q,
+          `INSERT IGNORE INTO in_app_notifications (deal_id, event, recipient, title, message, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [ev.dealId, ev.name, recipient, copy.title, copy.message, now]);
+      }
+    }
   }
 }
 
