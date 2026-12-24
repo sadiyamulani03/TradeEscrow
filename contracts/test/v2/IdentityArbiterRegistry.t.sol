@@ -106,4 +106,40 @@ contract IdentityArbiterRegistryTest is Test {
         registry.reviewRole(linkedWallet, keccak256("exporter"), true, keccak256("self"), uint40(block.timestamp + 30 days));
     }
 
+    function test_setExpertiseTracksSkillsSoProfileReplacementClearsIt() public {
+        bytes32 electronics = keccak256("electronics");
+        bytes32 textiles = keccak256("textiles");
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("credential"), uint40(block.timestamp + 30 days));
+
+        vm.prank(arbiter);
+        registry.setExpertise(electronics, true);
+        assertTrue(registry.expertise(arbiter, electronics));
+
+        bytes32[] memory replacementSkills = new bytes32[](1);
+        replacementSkills[0] = textiles;
+        vm.prank(arbiter);
+        registry.setArbiterProfile(true, true, 3, replacementSkills);
+
+        assertFalse(registry.expertise(arbiter, electronics));
+        assertTrue(registry.expertise(arbiter, textiles));
+    }
+
+    function test_setExpertiseCannotExceedEightSkills() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("credential"), uint40(block.timestamp + 30 days));
+
+        for (uint256 i = 1; i <= 8; ++i) {
+            vm.prank(arbiter);
+            registry.setExpertise(bytes32(i), true);
+        }
+        vm.prank(arbiter);
+        vm.expectRevert(IdentityArbiterRegistry.InvalidInput.selector);
+        registry.setExpertise(bytes32(uint256(9)), true);
+    }
+
 }
