@@ -284,7 +284,10 @@ export async function registerProofedIdentity(
     throw new Error("Identity proofing provider issuer is invalid");
   }
 
-  const verified = await config.provider.verifyProof(input.proof);
+  const verified = await config.provider.verifyProof(input.proof, wallet);
+  if (verified.walletAddress.toLowerCase() !== wallet) {
+    throw new IdentityError("The identity proof is not bound to the authenticated wallet.", "INVALID_REVIEW");
+  }
   if (!verified.subjectId || verified.subjectId.length > 512) {
     throw new IdentityError("The proofing provider returned an invalid subject.", "INVALID_REVIEW");
   }
