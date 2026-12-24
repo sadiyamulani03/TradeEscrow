@@ -18,3 +18,18 @@ services:
       - { key: JWT_SECRET, generateValue: true }
       - { key: SIWE_DOMAINS, sync: false }     # e.g. tradeescrow.vercel.app
       - { key: CORS_ORIGINS, sync: false }     # e.g. https://tradeescrow.vercel.app
+      - { key: IDENTITY_REVIEWER_WALLETS, sync: false } # comma-separated independent reviewer wallets
+      - { key: IDENTITY_PROOFING_VERIFY_URL, sync: false }
+      - { key: IDENTITY_PROOFING_API_KEY, sync: false }
+      - { key: IDENTITY_PROOFING_ISSUER, sync: false }
+      - { key: IDENTITY_SUBJECT_HASH_SECRET, sync: false }
+      - { key: DID_WEB_DOMAIN, sync: false }
+      - { key: V2_ESCROW_ADDRESS, sync: false }
+      - { key: V2_START_BLOCK, sync: false }
+      - { key: IDENTITY_ARBITER_REGISTRY_ADDRESS, sync: false }
+      - { key: TRACEABILITY_ANCHOR_ADDRESS, sync: false }
+      - { key: EMAIL_PROVIDER, value: "none" }
+      - { key: RESEND_API_KEY, sync: false }
+      - { key: RESEND_FROM_EMAIL, sync: false }
+      - { key: MSG91_AUTH_KEY, sync: false }
+      - { key: MSG91_FLOW_TEMPLATE_ID, sync: false }
