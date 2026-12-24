@@ -11,35 +11,17 @@ type Contacts = { contacts: Contact[] };
 export default function NotificationSettingsPage() {
   const { address, isConnected } = useAccount();
   const queryClient = useQueryClient();
-  const [channel, setChannel] = useState<"email" | "sms" | "push">("email");
+  const [channel, setChannel] = useState<"email" | "sms">("email");
   const [destination, setDestination] = useState("");
   const [registering, setRegistering] = useState(false);
   const [consent, setConsent] = useState(false);
   const [message, setMessage] = useState("");
   const [codes, setCodes] = useState<Record<number, string>>({});
-  const [pushSupported, setPushSupported] = useState<boolean | null>(null);
   const contacts = useQuery({ queryKey: ["notification-contacts", address], enabled: !!address, queryFn: () => api<Contacts>("/api/notifications/contacts") });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["notification-contacts", address] });
   const register = useMutation({
-    mutationFn: async () => {
-      if (channel === "push") {
-        if (pushSupported === false) throw new Error("Push notifications are not supported by this browser.");
-        if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("Push API is not available.");
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-            ? (urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) as unknown as BufferSource)
-            : undefined,
-        });
-        const endpoint = subscription.endpoint;
-        const p256dh = subscription.getKey ? Buffer.from(subscription.getKey("p256dh")!).toString("base64") : "";
-        const auth = subscription.getKey ? Buffer.from(subscription.getKey("auth")!).toString("base64") : "";
-        return api("/api/notifications/contacts", { method: "POST", body: JSON.stringify({ channel: "push", destination: `${endpoint}::p256dh=${p256dh}&auth=${auth}`, consent }) });
-      }
-      return api("/api/notifications/contacts", { method: "POST", body: JSON.stringify({ channel, destination, consent }) });
-    },
-    onSuccess: () => { refresh(); setMessage("Contact registered and consent recorded."); setRegistering(false); },
+    mutationFn: () => api("/api/notifications/contacts", { method: "POST", body: JSON.stringify({ channel, destination, consent }) }),
+    onSuccess: () => { refresh(); setMessage("Contact registered. Request a verification code to confirm control."); setRegistering(false); },
     onError: (error: Error) => { setRegistering(false); setMessage(error.message); },
   });
   const sendCode = useMutation({
@@ -62,27 +44,17 @@ export default function NotificationSettingsPage() {
     onError: (error: Error) => setMessage(error.message),
   });
 
-  if (pushSupported === null) {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window) setPushSupported(true);
-    else setPushSupported(false);
-  }
-
   if (!isConnected || !address) return <div className="mx-auto max-w-xl py-16 text-center"><h1 className="display text-3xl">Notification settings</h1><p className="mt-3 text-steel">Connect your wallet to manage verified notification channels.</p></div>;
   return <div className="mx-auto max-w-3xl space-y-7 fade-up">
     <header><p className="eyebrow">Account preferences</p><h1 className="display mt-2 text-4xl">Notification settings</h1><p className="mt-3 max-w-2xl text-steel">Add an email address, phone number, or push subscription, verify that you control it, and choose where TradeEscrow can send deal updates. Consent is required before delivery.</p></header>
     <section className="card glass space-y-4 p-5">
       <h2 className="heading text-xl">Add a notification channel</h2>
       <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
-        <label className="space-y-1 text-sm"><span className="text-steel">Channel</span><select className="field" value={channel} onChange={(e) => { setChannel(e.target.value as "email" | "sms" | "push"); setRegistering(false); setConsent(false); setMessage(""); }}><option value="email">Email</option><option value="sms">SMS</option><option value="push" disabled>Browser push (provider setup required)</option></select></label>
-        {channel === "push" ? (
-          <label className="space-y-1 text-sm"><span className="text-steel">Push subscription</span><p className="text-xs text-steel mt-1">Subscribes this browser to deal notifications. Push requires a VAPID public key configured on the frontend.</p></label>
-        ) : (
-          <label className="space-y-1 text-sm"><span className="text-steel">{channel === "email" ? "Email address" : "Phone number with country code"}</span><input className="field" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder={channel === "email" ? "name@example.com" : "+919876543210"} autoComplete={channel === "email" ? "email" : "tel"} /></label>
-        )}
+        <label className="space-y-1 text-sm"><span className="text-steel">Channel</span><select className="field" value={channel} onChange={(e) => { setChannel(e.target.value as "email" | "sms"); setRegistering(false); setConsent(false); setMessage(""); }}><option value="email">Email</option><option value="sms">SMS</option></select></label>
+        <label className="space-y-1 text-sm"><span className="text-steel">{channel === "email" ? "Email address" : "Phone number with country code"}</span><input className="field" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder={channel === "email" ? "name@example.com" : "+919876543210"} autoComplete={channel === "email" ? "email" : "tel"} /></label>
       </div>
       <label className="flex items-start gap-2 text-sm text-steel"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 size-4 accent-teal" /><span>I consent to receive TradeEscrow deal notifications through this channel. I can disable them later.</span></label>
-      <button className="btn btn-primary" disabled={channel === "push" ? !pushSupported : !destination.trim() || !consent || registering || register.isPending} onClick={() => { setRegistering(true); register.mutate(); }}>{registering || register.isPending ? "Registering…" : channel === "push" ? "Subscribe to push" : "Register contact"}</button>
-      {pushSupported === false && <p className="text-xs text-port mt-1">Push notifications are not supported by this browser or device.</p>}
+      <button className="btn btn-primary" disabled={!destination.trim() || !consent || registering || register.isPending} onClick={() => { setRegistering(true); register.mutate(); }}>{registering || register.isPending ? "Registering…" : "Register contact"}</button>
       {message && <p role="status" className="text-sm text-steel">{message}</p>}
     </section>
     <section className="card glass space-y-4 p-5">
@@ -104,9 +76,3 @@ export default function NotificationSettingsPage() {
   </div>;
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const rawData = window.atob(base64);
-  return new Uint8Array([...rawData].map((c) => c.charCodeAt(0)));
-}
