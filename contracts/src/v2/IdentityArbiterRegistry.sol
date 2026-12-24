@@ -71,8 +71,11 @@ contract IdentityArbiterRegistry {
 
     function transferOwnership(address nextOwner) external onlyOwner {
         if (nextOwner == address(0)) revert InvalidInput();
-        emit OwnershipTransferred(owner, nextOwner);
+        address previousOwner = owner;
         owner = nextOwner;
+        reviewers[previousOwner] = false;
+        reviewers[nextOwner] = true;
+        emit OwnershipTransferred(previousOwner, nextOwner);
     }
 
     function setSelectionContract(address selection) external onlyOwner {
