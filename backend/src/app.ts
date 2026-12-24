@@ -7,6 +7,7 @@ import jwt from "@fastify/jwt";
 import { z } from "zod";
 import type { PublicClient, Abi, Hex } from "viem";
 import type { Config } from "./config.js";
+import { buildDidWebDocument } from "./did.js";
 import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
@@ -124,6 +125,26 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   }
 
   const getDealRow = (id: string) => one<DealRow>(db, "SELECT * FROM deals WHERE id = ?", [id]);
+
+  // Public did:web resolution. The document contains only the stable DID identifier;
+  // linked wallets, role credentials and identity evidence are never published here.
+  app.get("/users/:subjectHash/did.json", async (req, reply) => {
+    if (!ctx.identityProofing) return reply.code(404).send({ error: "DID resolution is not configured" });
+    const { subjectHash } = req.params as { subjectHash: string };
+    if (!/^[a-f0-9]{64}$/.test(subjectHash)) return reply.code(404).send({ error: "DID not found" });
+    const did = `did:web:${ctx.identityProofing.didWebDomain.toLowerCase()}:users:${subjectHash}`;
+    const subject = await one<{ did: string; status: string }>(
+      db,
+      "SELECT did, status FROM identity_subjects WHERE subject_hash = ? AND issuer = ? LIMIT 1",
+      [subjectHash, ctx.identityProofing.provider.issuer],
+    );
+    if (!subject || subject.status !== "verified" || subject.did !== did) {
+      return reply.code(404).send({ error: "DID not found" });
+    }
+    reply.header("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    reply.type("application/did+json");
+    return buildDidWebDocument(did);
+  });
 
   // ───────── health ─────────
   app.get("/health", async () => ({ ok: true }));
