@@ -85,10 +85,9 @@ const v2Indexer = cfg.v2Deployment ? new Indexer(pool, client, {
 const app = await buildApp({
   cfg, db: pool, client, indexer, v2Indexer, emailNotifier,
   notificationSetup: {
-    sendEmail: async (to, code) => {
-      if (!emailProvider) throw new Error("Resend email verification is not configured");
+    sendEmail: emailProvider ? async (to, code) => {
       await emailProvider.send({ to, dealId: "contact-verification", event: "deal.created", summary: `Your TradeEscrow verification code is ${code}. It expires in 10 minutes.` });
-    },
+    } : undefined,
     sms: smsProvider,
   },
 });
