@@ -1,6 +1,40 @@
 export const identityArbiterRegistryAbi = [
   {
     type: "function",
+    name: "hasApprovedRole",
+    stateMutability: "view",
+    inputs: [
+      { name: "wallet", type: "address" },
+      { name: "role", type: "bytes32" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "arbiterProfiles",
+    stateMutability: "view",
+    inputs: [{ name: "wallet", type: "address" }],
+    outputs: [
+      { name: "active", type: "bool" },
+      { name: "available", type: "bool" },
+      { name: "capacityLimit", type: "uint16" },
+      { name: "activeCases", type: "uint16" },
+    ],
+  },
+  {
+    type: "function",
+    name: "setArbiterProfile",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "active", type: "bool" },
+      { name: "available", type: "bool" },
+      { name: "capacityLimit", type: "uint16" },
+      { name: "skills", type: "bytes32[]" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
     name: "walletDid",
     stateMutability: "view",
     inputs: [{ name: "wallet", type: "address" }],
