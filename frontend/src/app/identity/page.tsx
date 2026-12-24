@@ -6,6 +6,7 @@ import { createSiweMessage } from "viem/siwe";
 import { CHAIN_ID } from "@/lib/chain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
+import { IdentityRegistrySync } from "@/components/IdentityRegistrySync";
 
 type Role = "importer" | "exporter" | "arbiter";
 type Identity = {
@@ -165,6 +166,7 @@ export default function IdentityPage() {
           <div className="mt-3 flex gap-2"><button className="btn btn-primary" disabled={(reviewReason[item.credentialId] ?? "").trim().length < 8 || review.isPending} onClick={() => review.mutate({ id: item.credentialId, decision: "approved" })}>Approve (1 year)</button><button className="btn btn-ghost" disabled={(reviewReason[item.credentialId] ?? "").trim().length < 8 || review.isPending} onClick={() => review.mutate({ id: item.credentialId, decision: "rejected" })}>Reject</button></div>
         </li>)}</ul> : <p className="text-sm text-steel">No pending role reviews.</p>}
     </section>
+    <IdentityRegistrySync />
     {notice && <p role="status" className="rounded-card border border-line p-3 text-sm">{notice}</p>}
     <section className="card glass p-4">
       <h2 className="heading text-lg">V2 on-chain registry</h2>
