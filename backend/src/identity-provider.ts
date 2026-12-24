@@ -11,6 +11,8 @@ export interface IdentityProofingProvider {
   verifyProof(proof: string, wallet: string): Promise<{
     /** Immutable, provider-scoped subject identifier. Never persisted in plaintext. */
     subjectId: string;
+    /** Wallet address cryptographically bound to this one-time proof by the provider. */
+    walletAddress: string;
     /** Provider-verified role evidence; all claims enter the reviewer queue as pending. */
     roles?: Array<{
       role: IdentityRole;
@@ -79,6 +81,7 @@ export class HttpIdentityProofingProvider implements IdentityProofingProvider {
       verified?: unknown;
       issuer?: unknown;
       subjectId?: unknown;
+      walletAddress?: unknown;
       roles?: unknown;
     };
     if (data.verified !== true || data.issuer !== this.issuer) {
