@@ -16,9 +16,9 @@ npm run deploy:amoy
 ```
 This deploys `MockDDSC` and `TradeEscrow`, then writes `deployments/80002.json` and the copies the backend and frontend read. **Commit those files.** The old broken contract at `0x1774…` and the earlier `0x6111…` deployment are superseded by this one.
 
-## 2A. Deploy the parallel V2 suite (optional; V1 remains live)
+## 2A. Deploy the neutral-assignment contracts into the same TradeEscrow application
 
-V2 is a separate four-contract deployment and does not replace or migrate V1. Before running it, create and fund a Chainlink VRF v2.5 subscription on Amoy, and have the deployer wallet ready to add the selector as a consumer after deployment.
+The original escrow contract is immutable, so existing deals stay on that address. The new neutral-assignment escrow, identity registry, VRF selector and traceability anchor are added to the same application and existing database. Before running the deployment, create and fund a Chainlink VRF v2.5 subscription on Amoy. Choose an independent governance wallet for role review and a controlled owner for traceability administration.
 
 ```bash
 export AMOY_RPC_URL="https://polygon-amoy.g.alchemy.com/v2/<key>"
@@ -26,19 +26,21 @@ export DEPLOYER_PRIVATE_KEY=0x...       # throwaway deployer key
 export TOKEN=0x362e7D07DBd944b5D3d96bf7B60Fb8e62E239672
 export VRF_SUBSCRIPTION_ID=<your-funded-amoy-subscription-id>
 export LEGACY_ESCROW=0x23f270cd9471Ec47Abe0b1fEc7B86f35d02c7d54
-# Optional: transfer admin ownership to governance/multisig wallets after setup.
-# export REGISTRY_OWNER=0x...
-# export TRACEABILITY_OWNER=0x...
+# Required: independent governance wallet (not an exporter/importer/arbiter applicant).
+export REGISTRY_OWNER=0x...
+# Required: controlled wallet or multisig for traceability administration.
+export TRACEABILITY_OWNER=0x...
 npm run deploy:amoy:v2
 ```
 
-The command deploys the identity registry, VRF selector, V2 escrow, and traceability anchor, then records them separately under `deployments/v2/80002.json` (with backend/frontend copies). It prints the exact environment variable values for the existing Render and Vercel services. It does not change the V1 deployment manifests or create new hosting projects.
+The command deploys the identity registry, VRF selector, neutral-assignment escrow, and traceability anchor, then records their addresses for the backend and frontend. On Amoy it refuses to deploy unless the existing escrow address and independent governance wallets are configured. It prints the exact environment variable values for the existing Render and Vercel services. It does not alter existing deal records or create new hosting projects.
 
 After deployment:
 1. Add the printed selector address as a consumer to the funded VRF subscription.
 2. Verify the four contracts on PolygonScan.
 3. Configure the printed `V2_ESCROW_ADDRESS`, `V2_START_BLOCK`, `NEXT_PUBLIC_ESCROW_V2_ADDRESS`, `TRACEABILITY_ANCHOR_ADDRESS`, and `NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS` on the existing services.
-4. Configure the trusted identity provider and reviewer wallets; register verified DID hashes and expiring role credentials in the on-chain registry before enabling V2 deals.
+4. Configure the trusted identity provider, permanent DID domain and independent reviewer wallets. The `REGISTRY_OWNER` is the initial on-chain reviewer; it must authorize any additional reviewer wallets. Keep `IDENTITY_REVIEWER_WALLETS` in Render aligned with the on-chain reviewer allowlist.
+5. Register verified DID hashes and expiring role credentials in the on-chain registry before enabling new deal requests.
 
 ## 3. Verify on the explorer (so reviewers can read the code)
 Get an API key from Polygonscan/Etherscan (its dashboard shows which chains a key covers), then:
