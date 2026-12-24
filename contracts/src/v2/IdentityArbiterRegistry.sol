@@ -5,7 +5,7 @@ pragma solidity 0.8.20;
 /// @notice Minimal on-chain DID uniqueness and verified-role registry.
 /// @dev Store only hashes/credential references here; never personal documents.
 contract IdentityArbiterRegistry {
-    address public immutable owner;
+    address public owner;
     address public selectionContract;
     mapping(address => bool) public reviewers;
     mapping(bytes32 => address) public didController;
@@ -42,6 +42,7 @@ contract IdentityArbiterRegistry {
     mapping(address => bool) private _knownArbiter;
     mapping(bytes32 => address) public didArbiterWallet;
 
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event IdentityRegistered(address indexed wallet, bytes32 indexed didHash);
     event WalletLinked(address indexed wallet, bytes32 indexed didHash);
     event RoleReviewed(
@@ -66,6 +67,12 @@ contract IdentityArbiterRegistry {
     modifier onlyReviewer() {
         if (!reviewers[msg.sender]) revert Unauthorized();
         _;
+    }
+
+    function transferOwnership(address nextOwner) external onlyOwner {
+        if (nextOwner == address(0)) revert InvalidInput();
+        emit OwnershipTransferred(owner, nextOwner);
+        owner = nextOwner;
     }
 
     function setSelectionContract(address selection) external onlyOwner {
