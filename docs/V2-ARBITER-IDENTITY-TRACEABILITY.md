@@ -26,7 +26,7 @@ The selection contract must be added as a consumer to the funded Chainlink VRF v
 
 1. Keep the existing V1 deployment untouched. Use the already deployed mDDSC token address as `TOKEN`.
 2. Create and fund a Chainlink VRF v2.5 subscription; configure coordinator/key hash from the official supported-networks page.
-3. Set `DEPLOYER_PRIVATE_KEY`, `TOKEN`, `VRF_SUBSCRIPTION_ID`, `AMOY_RPC_URL`, and optionally `TREASURY`, `FEE_BPS`, `VRF_CONFIRMATIONS`, `VRF_CALLBACK_GAS_LIMIT`, and `VRF_NATIVE_PAYMENT`.
+3. Set `DEPLOYER_PRIVATE_KEY`, `TOKEN`, `VRF_SUBSCRIPTION_ID`, `AMOY_RPC_URL`, and optionally `TREASURY`, `FEE_BPS`, `VRF_CONFIRMATIONS`, `VRF_CALLBACK_GAS_LIMIT`, and `VRF_NATIVE_PAYMENT`. Set `REGISTRY_OWNER` and `TRACEABILITY_OWNER` to governance/multisig wallets when available; the deployment script transfers those contracts from the temporary deployer before finishing.
 4. Run `npm run deploy:amoy:v2` from the repository root. The command deploys the four-contract V2 suite and runs `scripts/record-v2-deployment.mjs`, which writes a separate V2 manifest to `deployments/v2/80002.json` and matching backend/frontend copies. It prints the exact Render and Vercel environment values. It does not alter the existing V1 deployment manifests.
 5. Add the selector address as a consumer to the VRF subscription. Without this step, VRF requests will fail.
 6. Configure the registry reviewer wallet(s), register provider-verified DID hashes, issue expiring role credentials, and set arbiter profiles/skills. Set conflicts through the reviewer process.
