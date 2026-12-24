@@ -40,7 +40,11 @@ describe("MySQL schema and migrations", () => {
     const amount = await one<{ COLUMN_TYPE: string }>(db, "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deals' AND COLUMN_NAME = 'amount'");
     expect(amount!.COLUMN_TYPE).toMatch(/decimal\(30,0\)/i);
     const sourceColumns = await rows<{ TABLE_NAME: string; COLUMN_NAME: string }>(db, "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'contract_address' ORDER BY TABLE_NAME");
-    expect(sourceColumns).toEqual([{ TABLE_NAME: "deals", COLUMN_NAME: "contract_address" }, { TABLE_NAME: "events", COLUMN_NAME: "contract_address" }]);
+    expect(sourceColumns).toEqual([
+      { TABLE_NAME: "deals", COLUMN_NAME: "contract_address" },
+      { TABLE_NAME: "events", COLUMN_NAME: "contract_address" },
+      { TABLE_NAME: "in_app_notifications", COLUMN_NAME: "contract_address" },
+    ]);
     const engines = await rows<{ ENGINE: string }>(db, "SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()");
     expect(engines.map((e) => e.ENGINE)).toEqual(["InnoDB"]);
   });
@@ -127,6 +131,17 @@ describe("event application", () => {
     expect((await one<{ fee_paid: string }>(db, "SELECT fee_paid FROM deals WHERE id = ?", [ID]))!.fee_paid).toBe("700");
     const j = await one<{ b: number }>(db, "SELECT JSON_EXTRACT(settlement, '$.importerBps') AS b FROM deals WHERE id = ?", [ID]);
     expect(Number(j!.b)).toBe(3000);
+  });
+
+  it("stores the source contract on deals and their notifications", async () => {
+    await exec(db, "DELETE FROM deals");
+    await exec(db, "DELETE FROM in_app_notifications");
+    const sourceAddress = A(99);
+    await applyEvent(db, { ...OPEN("100000"), sourceAddress });
+    const deal = await one<{ contract_address: string | null }>(db, "SELECT contract_address FROM deals WHERE id = ?", [ID]);
+    const notification = await one<{ contract_address: string | null }>(db, "SELECT contract_address FROM in_app_notifications WHERE deal_id = ? LIMIT 1", [ID]);
+    expect(deal?.contract_address).toBe(sourceAddress);
+    expect(notification?.contract_address).toBe(sourceAddress);
   });
 
   it("rejects a status that is not in the ENUM (database-level guard)", async () => {
