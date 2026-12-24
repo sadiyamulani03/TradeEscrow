@@ -134,6 +134,12 @@ The first release should keep personal data and full credentials off-chain. On-c
 
 The contract must not trust a frontend role flag. Any role required for contract authorization must be enforced by contract state or a verifiable, authenticated authorization mechanism.
 
+### On-chain registry enforcement
+
+The V2 `IdentityArbiterRegistry` enforces DID-hash uniqueness, requires a newly linked wallet to accept its own wallet-link request, and checks approved, unexpired role credentials at the point of use. A reviewer cannot approve, suspend, or revoke a role belonging to the reviewer's own registered DID, including through another wallet linked to that DID. Approved credentials can be suspended or permanently revoked. Arbiter profile updates replace the complete expertise set rather than silently retaining skills that were removed from the profile.
+
+These contract controls do not automatically synchronize the off-chain identity database. The registry, reviewer allowlist, identity hashes, and approved role commitments still require a governed on-chain registration/synchronization operation before V2 production use. Do not treat an off-chain approval alone as proof that a wallet is eligible in V2.
+
 ## Migration and backward compatibility
 
 - Existing deals and their current exporter, importer, and arbiter addresses remain valid.
