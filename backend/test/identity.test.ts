@@ -192,6 +192,36 @@ describe("identity registry service", () => {
     expect(result?.roles).toMatchObject([{ role: "importer", status: "pending" }]);
   });
 
+  it("does not reissue a rejected, suspended, or revoked role from a later provider proof", async () => {
+    const id = await seedIdentity();
+    const config: IdentityProofingConfig = {
+      subjectHashSecret: "test-subject-hash-secret-that-is-long-enough",
+      didWebDomain: "identity.example.org",
+      provider: {
+        issuer: "https://proofing.example.org",
+        async verifyProof(_proof, walletAddress) {
+          return {
+            subjectId: "stable-subject-for-role-revocation",
+            walletAddress,
+            roles: [{ role: "arbiter", credentialRef: "fresh-credential", evidenceRef: "vault/fresh" }],
+          };
+        },
+      },
+    };
+    for (const status of ["rejected", "suspended", "revoked"] as const) {
+      await exec(db,
+        "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, credential_ref, evidence_ref, created_at, updated_at) VALUES (?, 'arbiter', ?, 'https://proofing.example.org', 'old-credential', 'vault/old', 1800000000, 1800000000)",
+        [id, status],
+      );
+      await expect(registerProofedIdentity(db, config, {
+        proof: "fresh-provider-proof",
+        wallet: wallet(1),
+        now: 1_800_000_100,
+      })).rejects.toMatchObject({ code: "NOT_VERIFIED" });
+      await exec(db, "DELETE FROM identity_role_credentials WHERE identity_id = ? AND role = 'arbiter'", [id]);
+    }
+  });
+
   it("does not let a provider proof reassign a wallet already owned by another identity", async () => {
     await seedIdentity();
     const config: IdentityProofingConfig = {
