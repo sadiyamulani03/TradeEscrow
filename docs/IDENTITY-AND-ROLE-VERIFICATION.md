@@ -70,6 +70,12 @@ A unique constraint on (proofing_issuer, proofing_subject_hash) ensures that the
 
 If a user loses access to a wallet, recovery must be handled through the proofing issuer's recovery process, not by creating a second DID.
 
+### Identity proofing gateway integration
+
+The backend includes an HTTPS server-to-server gateway adapter. Configure `IDENTITY_PROOFING_VERIFY_URL`, `IDENTITY_PROOFING_API_KEY`, `IDENTITY_PROOFING_ISSUER`, `IDENTITY_SUBJECT_HASH_SECRET`, and `DID_WEB_DOMAIN` together; partial configuration prevents startup. The gateway receives the provider proof and authenticated wallet address and must return `verified: true`, the exact configured issuer, a stable opaque `subjectId`, and the same `walletAddress`. Optional role claims must already have been verified by the issuer and include only opaque credential/evidence references.
+
+The gateway must cryptographically bind each proof to the requesting wallet and enforce provider nonce/replay controls. A proof for one wallet cannot be replayed to attach another wallet. Additional wallets must be linked by signing a fresh SIWE message from the new wallet while authenticated with an existing verified wallet. The generic adapter is ready, but a real provider/gateway account and its credentials are still required before identity issuance can be enabled.
+
 ## Role verification
 
 ### Exporter
