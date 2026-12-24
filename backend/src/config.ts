@@ -156,9 +156,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (identityProofingConfigured && e.NODE_ENV === "production" && new URL(e.IDENTITY_PROOFING_VERIFY_URL!).protocol !== "https:") {
     throw new Error("Identity proofing gateway must use HTTPS in production");
   }
-  const identityReviewerWallets = e.IDENTITY_REVIEWER_WALLETS.split(",")
+  const reviewerWalletEntries = e.IDENTITY_REVIEWER_WALLETS.split(",")
     .map((wallet) => wallet.trim().toLowerCase())
-    .filter((wallet) => /^0x[0-9a-f]{40}$/.test(wallet));
+    .filter(Boolean);
+  if (reviewerWalletEntries.some((wallet) => !/^0x[0-9a-f]{40}$/.test(wallet))) {
+    throw new Error("IDENTITY_REVIEWER_WALLETS must contain only valid comma-separated wallet addresses");
+  }
+  if (new Set(reviewerWalletEntries).size !== reviewerWalletEntries.length) {
+    throw new Error("IDENTITY_REVIEWER_WALLETS must not contain duplicate wallet addresses");
+  }
+  const identityReviewerWallets = reviewerWalletEntries;
   const identityProofing = identityProofingConfigured ? {
     verifyUrl: e.IDENTITY_PROOFING_VERIFY_URL!,
     apiKey: e.IDENTITY_PROOFING_API_KEY!,
