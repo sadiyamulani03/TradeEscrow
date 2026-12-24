@@ -18,7 +18,7 @@ import type { DeliveryProvider } from "./providers.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
 import traceabilityAbi from "./abi/TraceabilityAnchor.json" with { type: "json" };
@@ -675,7 +675,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     }
 
     const productId = id.data; // deal-scoped product id
-    const trackingToken = createHash("sha256").update(`${productId}:${Date.now()}:${Math.random()}`).digest("hex");
+    const trackingToken = randomBytes(32).toString("hex");
     const now = Math.floor(Date.now() / 1000);
     const initialHash = createHash("sha256").update(`${trackingToken}:initial:${now}`).digest("hex");
 
