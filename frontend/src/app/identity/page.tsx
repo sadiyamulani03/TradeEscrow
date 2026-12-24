@@ -175,9 +175,9 @@ export default function IdentityPage() {
     <IdentityReviewerAdmin />
     {notice && <p role="status" className="rounded-card border border-line p-3 text-sm">{notice}</p>}
     <section className="card glass p-4">
-      <h2 className="heading text-lg">V2 on-chain registry</h2>
-      <p className="mt-2 text-sm text-steel">{appConfig.data?.identity?.registryConfigured ? `Registry configured: ${appConfig.data.identity.registryAddress}` : "The V2 identity registry address is not configured on the backend yet."}</p>
-      <p className="mt-1 text-xs text-steel">Off-chain role approval does not automatically register a DID or role on-chain. V2 deal eligibility remains disabled until the approved identity and role commitments are registered in the deployed registry.</p>
+      <h2 className="heading text-lg">On-chain identity registry</h2>
+      <p className="mt-2 text-sm text-steel">{appConfig.data?.identity?.registryConfigured ? `Registry configured: ${appConfig.data.identity.registryAddress}` : "The identity registry address is not configured on the backend yet."}</p>
+      <p className="mt-1 text-xs text-steel">Off-chain role approval does not automatically register a DID or role on-chain. New deal eligibility remains disabled until approved identity and role commitments are registered in the deployed registry.</p>
     </section>
   </main>;
 }
