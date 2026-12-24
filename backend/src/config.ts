@@ -42,7 +42,7 @@ const EnvSchema = z.object({
   IDENTITY_PROOFING_API_KEY: z.string().min(16).optional(),
   IDENTITY_PROOFING_ISSUER: z.string().min(1).max(160).optional(),
   IDENTITY_SUBJECT_HASH_SECRET: z.string().min(32).optional(),
-  DID_WEB_DOMAIN: z.string().min(1).optional(),
+  DID_WEB_DOMAIN: z.string().regex(/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i, "must be a hostname without a scheme or path").refine((domain) => !domain.includes(".."), "must not contain consecutive dots").optional(),
   ESCROW_ADDRESS: address.optional(),
   TOKEN_ADDRESS: address.optional(),
   START_BLOCK: z.coerce.number().int().min(0).optional(),
