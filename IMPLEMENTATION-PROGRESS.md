@@ -49,9 +49,10 @@
 
 ## Verification and release state
 
-- GitHub Actions run #301 passed frontend, backend and contracts jobs on the previous implementation head.
-- Subsequent commits add DID resolution, stricter provider evidence validation, deployment safeguards and documentation. Their CI run must pass before merge.
-- All implementation changes are pushed on `feature/unified-tradeescrow` and tracked in PR #16. The PR is open and not merged.
-- No Render production deployment, Vercel production deployment or on-chain transaction has been performed.
+- GitHub Actions run #318 passed frontend, backend and contracts jobs on the merged `main` commit `ac78896939ced5b4f372b4964deb945acc13c567`.
+- PR #16 was merged into `main` on 24 December 2026. The unified implementation is now present on the default branch.
+- Vercel reported a team-level Free-plan deployment limit (more than 100 deployments in 24 hours) for the production project `tradeescrow-dapp`; the main-branch deployment was therefore not created. Existing preview deployments were marked Ready, but they are not the production alias.
+- Render production deployment and live backend health could not be independently confirmed from the available integration. Do not claim that Render has deployed the new main commit.
+- No on-chain deployment transaction has been submitted; new contract addresses, reviewer governance, trusted identity provider and funded VRF subscription remain external release gates.
 
 The application must remain fail-closed for new neutral-assignment deals until the identity provider, reviewer governance, contract deployment and VRF subscription are configured and verified.
