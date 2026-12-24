@@ -146,9 +146,10 @@ export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleRev
     role: IdentityRole;
     created_at: number;
     issuer: string;
+    expires_at: number | null;
   }>(
     pool,
-    `SELECT c.id AS credential_id, s.did, c.role, c.created_at, c.issuer
+    `SELECT c.id AS credential_id, s.did, c.role, c.created_at, c.issuer, c.expires_at
      FROM identity_role_credentials c
      JOIN identity_subjects s ON s.id = c.identity_id
      WHERE c.status = 'pending' AND s.status = 'verified'
@@ -160,6 +161,7 @@ export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleRev
     role: r.role,
     createdAt: Number(r.created_at),
     issuer: r.issuer,
+    expiresAt: r.expires_at === null ? null : Number(r.expires_at),
   }));
 }
 
@@ -264,15 +266,20 @@ export async function reviewRoleCredential(
       id: number;
       identity_id: number;
       status: RoleStatus;
+      expires_at: number | null;
     }>(
       connection,
-      `SELECT id, identity_id, status FROM identity_role_credentials
+      `SELECT id, identity_id, status, expires_at FROM identity_role_credentials
        WHERE id = ? FOR UPDATE`,
       [input.credentialId],
     );
     if (!credential) throw new IdentityError("Role credential not found.");
     if (credential.status !== "pending") {
       throw new IdentityError("Only pending role credentials can be reviewed.", "NOT_VERIFIED");
+    }
+    if (input.decision === "approved" && credential.expires_at !== null
+      && input.expiresAt! > Number(credential.expires_at)) {
+      throw new IdentityError("A role credential cannot be approved beyond the provider-issued expiry.", "INVALID_REVIEW");
     }
 
     const subject = await one<{ status: IdentityStatus }>(
