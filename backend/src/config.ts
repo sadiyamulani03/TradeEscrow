@@ -156,6 +156,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (identityProofingConfigured && e.NODE_ENV === "production" && new URL(e.IDENTITY_PROOFING_VERIFY_URL!).protocol !== "https:") {
     throw new Error("Identity proofing gateway must use HTTPS in production");
   }
+  const identityReviewerWallets = e.IDENTITY_REVIEWER_WALLETS.split(",")
+    .map((wallet) => wallet.trim().toLowerCase())
+    .filter((wallet) => /^0x[0-9a-f]{40}$/.test(wallet));
   const identityProofing = identityProofingConfigured ? {
     verifyUrl: e.IDENTITY_PROOFING_VERIFY_URL!,
     apiKey: e.IDENTITY_PROOFING_API_KEY!,
@@ -192,6 +195,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.NODE_ENV === "production" && v2Deployment && !e.TRACEABILITY_ANCHOR_ADDRESS) {
     throw new Error("TRACEABILITY_ANCHOR_ADDRESS is required when V2 is enabled in production.");
   }
+  if (e.NODE_ENV === "production" && v2Deployment && !identityProofing) {
+    throw new Error("Trusted identity proofing must be configured before V2 is enabled in production.");
+  }
+  if (e.NODE_ENV === "production" && v2Deployment && identityReviewerWallets.length === 0) {
+    throw new Error("IDENTITY_REVIEWER_WALLETS must contain at least one valid reviewer when V2 is enabled in production.");
+  }
 
   return {
     nodeEnv: e.NODE_ENV,
@@ -212,7 +221,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     reorgDepth: e.REORG_DEPTH,
     pollMs: e.POLL_MS,
     authRateLimit: e.AUTH_RATE_LIMIT,
-    identityReviewerWallets: e.IDENTITY_REVIEWER_WALLETS.split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^0x[0-9a-f]{40}$/.test(s)),
+    identityReviewerWallets,
     identityProofing,
     privyAppId: e.PRIVY_APP_ID ?? null,
     privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
