@@ -32,7 +32,9 @@ const manifest = {
   selector: byName.ArbiterSelectionVRF.contractAddress,
   escrow: byName.TradeEscrowV2.contractAddress,
   traceabilityAnchor: byName.TraceabilityAnchor.contractAddress,
-  // The backend V2 indexer must start at the V2 escrow deployment, not the earlier registry deployment.\n  startBlock: deploymentBlocks.TradeEscrowV2,\n  deploymentBlocks,
+  // The backend V2 indexer must start at the V2 escrow deployment, not the earlier registry deployment.
+  startBlock: deploymentBlocks.TradeEscrowV2,
+  deploymentBlocks,
   deployer: byName.IdentityArbiterRegistry.transaction.from,
   txHashes: Object.fromEntries(required.map((name) => [
     ({ IdentityArbiterRegistry: "registry", ArbiterSelectionVRF: "selector", TradeEscrowV2: "escrow", TraceabilityAnchor: "traceabilityAnchor" })[name],
@@ -41,7 +43,8 @@ const manifest = {
   explorer: explorers[chainId] ?? "",
   recordedAt: new Date().toISOString(),
 };
-const json = JSON.stringify(manifest, null, 2) + "\n";
+const json = JSON.stringify(manifest, null, 2) + "
+";
 for (const path of ["deployments/v2", "backend/deployments/v2", "frontend/src/deployments/v2"]) {
   const dir = resolve(root, path);
   mkdirSync(dir, { recursive: true });
