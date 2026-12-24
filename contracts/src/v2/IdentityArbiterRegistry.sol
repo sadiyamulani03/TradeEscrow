@@ -92,7 +92,7 @@ contract IdentityArbiterRegistry {
     /// @notice An existing identity wallet requests a link; the new wallet must accept it itself.
     function requestWalletLink(address wallet) external {
         bytes32 didHash = walletDid[msg.sender];
-        if (didHash == bytes32(0) || wallet == address(0) || wallet == msg.sender || walletDid[wallet] != bytes32(0)) {
+        if (didHash == bytes32(0) || wallet == address(0) || wallet == msg.sender || walletDid[wallet] != bytes32(0) || pendingWalletDid[wallet] != bytes32(0)) {
             revert InvalidInput();
         }
         pendingWalletDid[wallet] = didHash;
