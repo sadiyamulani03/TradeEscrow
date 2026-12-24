@@ -137,6 +137,7 @@ export interface PendingRoleReview {
   role: IdentityRole;
   createdAt: number;
   issuer: string;
+  expiresAt: number | null;
 }
 
 export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleReview[]> {
