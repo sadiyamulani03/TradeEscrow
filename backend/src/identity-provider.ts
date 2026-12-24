@@ -8,7 +8,7 @@ import type { IdentityRole } from "./identity.js";
  */
 export interface IdentityProofingProvider {
   readonly issuer: string;
-  verifyProof(proof: string): Promise<{
+  verifyProof(proof: string, wallet: string): Promise<{
     /** Immutable, provider-scoped subject identifier. Never persisted in plaintext. */
     subjectId: string;
     /** Provider-verified role evidence; all claims enter the reviewer queue as pending. */
@@ -54,7 +54,7 @@ export class HttpIdentityProofingProvider implements IdentityProofingProvider {
     this.issuer = issuer;
   }
 
-  async verifyProof(proof: string): Promise<{ subjectId: string; roles?: Array<{ role: IdentityRole; credentialRef?: string; evidenceRef?: string; expiresAt?: number }> }> {
+  async verifyProof(proof: string, wallet: string): Promise<{ subjectId: string; walletAddress: string; roles?: Array<{ role: IdentityRole; credentialRef?: string; evidenceRef?: string; expiresAt?: number }> }> {
     const response = await fetch(this.verifyUrl, {
       method: "POST",
       headers: {
@@ -62,8 +62,9 @@ export class HttpIdentityProofingProvider implements IdentityProofingProvider {
         "content-type": "application/json",
         accept: "application/json",
       },
-      body: JSON.stringify({ proof }),
+      body: JSON.stringify({ proof, wallet }),
       signal: AbortSignal.timeout(15_000),
+      redirect: "error",
     });
     if (!response.ok) {
       // Do not relay provider response bodies; they may contain personal data.
@@ -82,6 +83,9 @@ export class HttpIdentityProofingProvider implements IdentityProofingProvider {
     };
     if (data.verified !== true || data.issuer !== this.issuer) {
       throw new Error("Identity proofing provider did not verify this proof for the configured issuer");
+    }
+    if (typeof data.walletAddress !== "string" || data.walletAddress.toLowerCase() !== wallet.toLowerCase()) {
+      throw new Error("Identity proofing provider did not bind this proof to the authenticated wallet");
     }
     if (typeof data.subjectId !== "string" || data.subjectId.length < 1 || data.subjectId.length > 512) {
       throw new Error("Identity proofing provider returned an invalid stable subject identifier");
@@ -109,6 +113,6 @@ export class HttpIdentityProofingProvider implements IdentityProofingProvider {
         ...(claim.expiresAt !== undefined ? { expiresAt: claim.expiresAt as number } : {}),
       };
     });
-    return { subjectId: data.subjectId, ...(roles ? { roles } : {}) };
+    return { subjectId: data.subjectId, walletAddress: data.walletAddress, ...(roles ? { roles } : {}) };
   }
 }
