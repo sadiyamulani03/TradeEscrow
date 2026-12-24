@@ -117,6 +117,39 @@ contract IdentityArbiterRegistryTest is Test {
         assertTrue(registry.expertise(arbiter, textiles));
     }
 
+    function test_conflictAppliesToEveryWalletLinkedToPartyDID() public {
+        address exporterPrimary = makeAddr("exporter-primary");
+        address exporterSecondary = makeAddr("exporter-secondary");
+        address importerWallet = makeAddr("importer-wallet");
+        bytes32 exporterDid = keccak256("exporter-did");
+
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("arbiter-credential"), uint40(block.timestamp + 30 days));
+        vm.prank(arbiter);
+        registry.setArbiterProfile(true, true, 3, new bytes32[](0));
+
+        vm.prank(reviewer);
+        registry.registerIdentity(exporterPrimary, exporterDid);
+        vm.prank(exporterPrimary);
+        registry.requestWalletLink(exporterSecondary);
+        vm.prank(exporterSecondary);
+        registry.acceptWalletLink();
+        vm.prank(reviewer);
+        registry.registerIdentity(importerWallet, keccak256("importer-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(exporterPrimary, keccak256("exporter"), true, keccak256("exporter-credential"), uint40(block.timestamp + 30 days));
+        vm.prank(reviewer);
+        registry.reviewRole(importerWallet, keccak256("importer"), true, keccak256("importer-credential"), uint40(block.timestamp + 30 days));
+
+        vm.prank(reviewer);
+        registry.setConflict(arbiter, exporterPrimary, true);
+
+        assertFalse(registry.isEligible(arbiter, exporterPrimary, importerWallet, new bytes32[](0)));
+        assertFalse(registry.isEligible(arbiter, exporterSecondary, importerWallet, new bytes32[](0)));
+    }
+
     function test_expiredRoleCannotBeUsed() public {
         vm.prank(reviewer);
         registry.registerIdentity(arbiter, keccak256("arbiter-did"));
