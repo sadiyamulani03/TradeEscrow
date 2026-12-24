@@ -119,10 +119,10 @@ export function IdentityRegistrySync() {
           functionName: "roleCredentials",
           args: [didHash, roleHash],
         });
-        const [status, proofHash, expiresAt] = credential as readonly [number, `0x${string}`, bigint];
+        const [status, proofHash, expiresAt] = credential as readonly [number, `0x${string}`, number];
         const synced = Number(status) === 2
           && proofHash.toLowerCase() === entry.proofHash.toLowerCase()
-          && expiresAt === BigInt(entry.expiresAt);
+          && Number(expiresAt) === entry.expiresAt;
         return { ...entry, didHash, controller, synced, state: synced ? "synced" as const : "role" as const };
       }));
     },
@@ -157,15 +157,15 @@ export function IdentityRegistrySync() {
         abi: identityArbiterRegistryAbi,
         functionName: "roleCredentials",
         args: [entry.didHash, roleHash],
-      }) as readonly [number, `0x${string}`, bigint];
+      }) as readonly [number, `0x${string}`, number];
       if (Number(currentCredential[0]) === 2
         && currentCredential[1].toLowerCase() === entry.proofHash.toLowerCase()
-        && currentCredential[2] === BigInt(entry.expiresAt)) return null;
+        && Number(currentCredential[2]) === entry.expiresAt) return null;
       const roleHashTx = await writeContractAsync({
         address: registry,
         abi: identityArbiterRegistryAbi,
         functionName: "reviewRole",
-        args: [controller, roleHash, true, entry.proofHash, BigInt(entry.expiresAt)],
+        args: [controller, roleHash, true, entry.proofHash, entry.expiresAt],
       });
       await publicClient.waitForTransactionReceipt({ hash: roleHashTx });
       return roleHashTx;
