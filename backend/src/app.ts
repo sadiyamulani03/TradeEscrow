@@ -165,7 +165,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       email: !!emailNotifier,
       emailProvider: cfg.emailProvider,
       sms: !!notificationSetup?.sms,
-      push: true,
+      push: false,
     },
   }));
 
