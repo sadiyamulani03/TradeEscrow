@@ -38,6 +38,11 @@ const EnvSchema = z.object({
   POLL_MS: z.coerce.number().int().positive().default(4000),
   AUTH_RATE_LIMIT: z.coerce.number().int().positive().default(10),
   IDENTITY_REVIEWER_WALLETS: z.string().default(""),
+  IDENTITY_PROOFING_VERIFY_URL: z.string().url().optional(),
+  IDENTITY_PROOFING_API_KEY: z.string().min(16).optional(),
+  IDENTITY_PROOFING_ISSUER: z.string().min(1).max(160).optional(),
+  IDENTITY_SUBJECT_HASH_SECRET: z.string().min(32).optional(),
+  DID_WEB_DOMAIN: z.string().min(1).optional(),
   ESCROW_ADDRESS: address.optional(),
   TOKEN_ADDRESS: address.optional(),
   START_BLOCK: z.coerce.number().int().min(0).optional(),
@@ -84,6 +89,13 @@ export interface Config {
   pollMs: number;
   authRateLimit: number;
   identityReviewerWallets: string[];
+  identityProofing: {
+    verifyUrl: string;
+    apiKey: string;
+    issuer: string;
+    subjectHashSecret: string;
+    didWebDomain: string;
+  } | null;
   privyAppId: string | null;
   privyJwksUrl: string | null;
   emailProvider: "none" | "smtp" | "resend" | "sendgrid";
@@ -134,6 +146,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid environment: ${msg}`);
   }
   const e = parsed.data;
+  const identityProofingFields = [e.IDENTITY_PROOFING_VERIFY_URL, e.IDENTITY_PROOFING_API_KEY, e.IDENTITY_PROOFING_ISSUER, e.IDENTITY_SUBJECT_HASH_SECRET, e.DID_WEB_DOMAIN];
+  const identityProofingConfigured = identityProofingFields.every(Boolean);
+  if (identityProofingFields.some(Boolean) && !identityProofingConfigured) {
+    throw new Error("Identity proofing requires IDENTITY_PROOFING_VERIFY_URL, IDENTITY_PROOFING_API_KEY, IDENTITY_PROOFING_ISSUER, IDENTITY_SUBJECT_HASH_SECRET and DID_WEB_DOMAIN");
+  }
+  if (identityProofingConfigured && e.NODE_ENV === "production" && new URL(e.IDENTITY_PROOFING_VERIFY_URL!).protocol !== "https:") {
+    throw new Error("Identity proofing gateway must use HTTPS in production");
+  }
+  const identityProofing = identityProofingConfigured ? {
+    verifyUrl: e.IDENTITY_PROOFING_VERIFY_URL!,
+    apiKey: e.IDENTITY_PROOFING_API_KEY!,
+    issuer: e.IDENTITY_PROOFING_ISSUER!,
+    subjectHashSecret: e.IDENTITY_SUBJECT_HASH_SECRET!,
+    didWebDomain: e.DID_WEB_DOMAIN!,
+  } : null;
   const chain = findChain(e.CHAIN_ID);
   const rpcUrl = e.RPC_URL ?? chain.rpcUrls.default.http[0];
   if (!rpcUrl) throw new Error("RPC_URL is required for this chain");
@@ -178,6 +205,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollMs: e.POLL_MS,
     authRateLimit: e.AUTH_RATE_LIMIT,
     identityReviewerWallets: e.IDENTITY_REVIEWER_WALLETS.split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^0x[0-9a-f]{40}$/.test(s)),
+    identityProofing,
     privyAppId: e.PRIVY_APP_ID ?? null,
     privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
     emailProvider: e.EMAIL_PROVIDER ?? "none",
