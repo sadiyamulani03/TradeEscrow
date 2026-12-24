@@ -161,7 +161,12 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       indexer: v2Indexer ? v2Indexer.status() : null,
     },
     traceabilityAnchor: cfg.traceabilityAnchorAddress ?? null,
-    identity: { proofingConfigured: !!ctx.identityProofing, reviewersConfigured: cfg.identityReviewerWallets.length > 0 },
+    identity: {
+      proofingConfigured: !!ctx.identityProofing,
+      reviewersConfigured: cfg.identityReviewerWallets.length > 0,
+      registryConfigured: !!cfg.identityArbiterRegistryAddress,
+      registryAddress: cfg.identityArbiterRegistryAddress,
+    },
     notifications: {
       email: !!notificationSetup?.sendEmail,
       emailProvider: cfg.emailProvider,
