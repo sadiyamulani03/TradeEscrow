@@ -301,14 +301,7 @@ export const MIGRATIONS: Migration[] = [
 ) ${OPTS}`,
     ],
   },
-];
-
-/** Run pending migrations. A MySQL named lock makes this safe if several instances boot at once. */
-export async function migrate(pool: Pool): Promise<number[]> {
-  const c = await pool.getConnection();
-  const done: number[] = [];
-  try {
-    const [lockRows] = (await c.query("SELECT GET_LOCK('tradeescrow_migrate', 60) AS got")) as unknown as [Array<{ got: number }>  {
+  {
     id: 7,
     name: "notification_contact_verification",
     statements: [
@@ -326,6 +319,13 @@ export async function migrate(pool: Pool): Promise<number[]> {
     ],
   },
 ];
+
+/** Run pending migrations. A MySQL named lock makes this safe if several instances boot at once. */
+export async function migrate(pool: Pool): Promise<number[]> {
+  const c = await pool.getConnection();
+  const done: number[] = [];
+  try {
+    const [lockRows] = (await c.query("SELECT GET_LOCK('tradeescrow_migrate', 60) AS got")) as unknown as [Array<{ got: number }>];
     if (lockRows[0]?.got !== 1) throw new Error("Could not acquire the migration lock");
 
     await c.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
