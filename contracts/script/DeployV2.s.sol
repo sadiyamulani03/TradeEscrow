@@ -17,6 +17,17 @@ contract DeployV2 is Script {
         address token = vm.envAddress("TOKEN");
         require(token != address(0), "TOKEN required");
 
+        // Amoy deployment must preserve the existing escrow's traceability path
+        // and hand identity review to an independently administered wallet.
+        if (block.chainid == 80002) {
+            address legacyEscrow = vm.envAddress("LEGACY_ESCROW");
+            address registryOwner = vm.envAddress("REGISTRY_OWNER");
+            address traceabilityOwner = vm.envAddress("TRACEABILITY_OWNER");
+            require(legacyEscrow != address(0) && legacyEscrow.code.length > 0, "LEGACY_ESCROW must be deployed");
+            require(registryOwner != address(0) && registryOwner != deployer, "Independent REGISTRY_OWNER required");
+            require(traceabilityOwner != address(0), "TRACEABILITY_OWNER required");
+        }
+
         vm.startBroadcast(pk);
         IdentityArbiterRegistry registry = deployRegistry(deployer);
         ArbiterSelectionVRF selector = deploySelectorFromEnv(registry);
@@ -67,7 +78,9 @@ contract DeployV2 is Script {
     }
 
     function deployAnchorFromEnv(address escrow) internal returns (TraceabilityAnchor) {
-        address legacyEscrow = vm.envOr("LEGACY_ESCROW", address(0));
+        address legacyEscrow = vm.envAddress("LEGACY_ESCROW");
+        require(legacyEscrow != address(0) && legacyEscrow.code.length > 0, "LEGACY_ESCROW must be deployed");
+        require(legacyEscrow != escrow, "Legacy and current escrow must differ");
         return new TraceabilityAnchor(legacyEscrow, escrow);
     }
 
