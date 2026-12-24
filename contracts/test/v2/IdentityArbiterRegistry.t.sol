@@ -43,6 +43,21 @@ contract IdentityArbiterRegistryTest is Test {
         assertTrue(registry.sameIdentity(person, linkedWallet));
     }
 
+    function test_pendingWalletLinkCannotBeOverwrittenByAnotherIdentity() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(person, didHash);
+        vm.prank(reviewer);
+        registry.registerIdentity(exporter, keccak256("other-person"));
+
+        vm.prank(person);
+        registry.requestWalletLink(linkedWallet);
+        vm.prank(exporter);
+        vm.expectRevert(IdentityArbiterRegistry.InvalidInput.selector);
+        registry.requestWalletLink(linkedWallet);
+
+        assertEq(registry.pendingWalletDid(linkedWallet), didHash);
+    }
+
     function test_reviewerCanRevokeApprovedRoleAndArbiterBecomesIneligible() public {
         vm.prank(reviewer);
         registry.registerIdentity(arbiter, keccak256("arbiter-did"));
