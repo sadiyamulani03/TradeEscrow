@@ -5,7 +5,7 @@ import { useAccount } from "wagmi";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-type Contact = { id: number; channel: "email" | "sms" | "push"; destination: string; verified: boolean; consented: boolean; enabled: boolean };
+type Contact = { id: number; channel: "email" | "sms" | "push"; destination: string; verifiedAt: number | null; consentAt: number | null; enabled: boolean };
 type Contacts = { contacts: Contact[] };
 
 export default function NotificationSettingsPage() {
@@ -71,8 +71,8 @@ export default function NotificationSettingsPage() {
       {message && <p role="status" className="text-sm text-steel">{message}</p>}
     </section>
     <section className="card glass space-y-4 p-5">
-      <div><h2 className="heading text-xl">Your verified channels</h2><p className="mt-1 text-sm text-steel">Only verified and consented channels receive external notifications.</p></div>
-      {contacts.isLoading ? <p className="text-sm text-steel">Loading channels…</p> : contacts.isError ? <p role="alert" className="text-sm text-port">Could not load notification settings.</p> : contacts.data?.contacts.length ? <ul className="divide-y divide-line">{contacts.data.contacts.map((contact) => <li key={contact.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{contact.channel.toUpperCase()} <span className="font-normal text-steel">· {contact.destination.length > 40 ? contact.destination.slice(0, 20) + "…" + contact.destination.slice(-20) : contact.destination}</span></p><p className="mt-1 text-xs text-steel">{contact.verified && contact.consented ? "Verified · consent recorded" : "Not verified"}</p></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-teal" checked={contact.enabled} disabled={!contact.verified || !contact.consented || preference.isPending} onChange={(e) => preference.mutate({ contactId: contact.id, enabled: e.target.checked })} />Enabled</label></li>)}</ul> : <p className="text-sm text-steel">No verified notification channels yet.</p>}
+      <div><h2 className="heading text-xl">Your verified channels</h2><p className="mt-1 text-sm text-steel">Only verified and consented channels receive external notifications. Contact verification must be completed before a channel can be enabled for delivery.</p></div>
+      {contacts.isLoading ? <p className="text-sm text-steel">Loading channels…</p> : contacts.isError ? <p role="alert" className="text-sm text-port">Could not load notification settings.</p> : contacts.data?.contacts.length ? <ul className="divide-y divide-line">{contacts.data.contacts.map((contact) => <li key={contact.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{contact.channel.toUpperCase()} <span className="font-normal text-steel">· {contact.destination.length > 40 ? contact.destination.slice(0, 20) + "…" + contact.destination.slice(-20) : contact.destination}</span></p><p className="mt-1 text-xs text-steel">{contact.verifiedAt ? "Verified" : contact.consentAt ? "Consent recorded · verification pending" : "Consent not recorded"}</p></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-teal" checked={contact.enabled} disabled={!contact.verifiedAt || !contact.consentAt || preference.isPending} onChange={(e) => preference.mutate({ contactId: contact.id, enabled: e.target.checked })} />Enabled</label></li>)}</ul> : <p className="text-sm text-steel">No verified notification channels yet.</p>}
     </section>
     <p className="text-xs text-steel">In-app notifications remain available from the bell in the navigation bar regardless of external channel settings.</p>
   </div>;
