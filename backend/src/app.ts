@@ -863,7 +863,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       previousHash: c.previous_hash,
     }));
 
-    let anchor: { registered: boolean; latestHash?: string | null; checkpointCount?: number; matchesOffchain?: boolean; unavailable?: boolean; txHash?: string | null; error?: string | null; retries?: number } = { registered: false };
+    let anchor: { registered: boolean; latestHash?: string | null; checkpointCount?: number; matchesOffchain?: boolean; unavailable?: boolean; txHash?: string | null; error?: string | null; retries?: number } = { registered: false, unavailable: !cfg.traceabilityAnchorAddress };
     if (cfg.traceabilityAnchorAddress) {
       try {
         const onchain = await client.readContract({
@@ -962,7 +962,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       [product.id],
     );
 
-    let anchor: { registered: boolean; latestHash?: string | null; checkpointCount?: number; matchesOffchain?: boolean; unavailable?: boolean } = { registered: false };
+    let anchor: { registered: boolean; latestHash?: string | null; checkpointCount?: number; matchesOffchain?: boolean; unavailable?: boolean } = { registered: false, unavailable: !cfg.traceabilityAnchorAddress };
     if (cfg.traceabilityAnchorAddress) {
       try {
         const onchain = await client.readContract({
