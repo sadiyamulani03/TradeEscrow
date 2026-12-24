@@ -835,8 +835,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     );
     if (!product) return reply.code(404).send({ error: "Product not found" });
 
-    // Authorization: participants can see full trace; public tracking gets public checkpoints only
-    const isParticipant = user && [product.exporter, product.importer].includes(user.toLowerCase());
+    // Authorization: all three deal participants can see the full trace; public tracking gets public checkpoints only.
+    const traceDeal = user ? await getDealRow(product.deal_id) : null;
+    const isParticipant = !!user && !!traceDeal
+      && [traceDeal.exporter, traceDeal.importer, traceDeal.arbiter].includes(user.toLowerCase());
 
     const checkpoints = await rows<{ id: string; sequence: string; type: string; previous_hash: string | null; checkpoint_hash: string; actor: string; actor_did: string | null; location: string | null; country_code: string | null; notes: string | null; visibility: string; anchored: number; anchor_tx_hash: string | null; created_at: string }>(
       db,
