@@ -19,7 +19,8 @@ type RegistryState = RegistryEntry & {
   didHash: `0x${string}`;
   controller: `0x${string}`;
   synced: boolean;
-  state: "register" | "role" | "synced" | "unauthorized";
+  state: "register" | "role" | "synced" | "unauthorized" | "blocked";
+  onchainStatus?: number;
 };
 
 export function IdentityRegistrySync() {
@@ -120,10 +121,12 @@ export function IdentityRegistrySync() {
           args: [didHash, roleHash],
         });
         const [status, proofHash, expiresAt] = credential as readonly [number, `0x${string}`, number];
-        const synced = Number(status) === 2
+        const onchainStatus = Number(status);
+        const synced = onchainStatus === 2
           && proofHash.toLowerCase() === entry.proofHash.toLowerCase()
           && Number(expiresAt) === entry.expiresAt;
-        return { ...entry, didHash, controller, synced, state: synced ? "synced" as const : "role" as const };
+        const blocked = [3, 4, 5].includes(onchainStatus);
+        return { ...entry, didHash, controller, synced, onchainStatus, state: synced ? "synced" as const : blocked ? "blocked" as const : "role" as const };
       }));
     },
   });
@@ -158,7 +161,11 @@ export function IdentityRegistrySync() {
         functionName: "roleCredentials",
         args: [entry.didHash, roleHash],
       }) as readonly [number, `0x${string}`, number];
-      if (Number(currentCredential[0]) === 2
+      const currentStatus = Number(currentCredential[0]);
+      if ([3, 4, 5].includes(currentStatus)) {
+        throw new Error("This on-chain role was rejected, suspended or revoked. A fresh provider credential and independent off-chain review are required before it can be registered again.");
+      }
+      if (currentStatus === 2
         && currentCredential[1].toLowerCase() === entry.proofHash.toLowerCase()
         && Number(currentCredential[2]) === entry.expiresAt) return null;
       const roleHashTx = await writeContractAsync({
@@ -198,11 +205,11 @@ export function IdentityRegistrySync() {
       : <ul className="space-y-3">{states.data.map((entry) => <li key={entry.did + entry.role} className="rounded-card border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-semibold capitalize">{entry.role}</p>
-          <span className="text-xs text-steel">{entry.synced ? "On-chain synchronized" : entry.state === "register" ? "DID not registered" : entry.state === "unauthorized" ? "Wallet not an on-chain reviewer" : "Role commitment not synchronized"}</span>
+          <span className="text-xs text-steel">{entry.synced ? "On-chain synchronized" : entry.state === "register" ? "DID not registered" : entry.state === "unauthorized" ? "Wallet not an on-chain reviewer" : entry.state === "blocked" ? `On-chain credential blocked (status ${entry.onchainStatus}); fresh review required` : "Role commitment not synchronized"}</span>
         </div>
         <p className="hash mt-2 break-all text-xs">{entry.did}</p>
         <p className="mt-1 break-all text-xs text-steel">Registry wallet: {entry.wallet} · Expires {new Date(entry.expiresAt * 1000).toLocaleDateString()}</p>
-        {!entry.synced && entry.state !== "unauthorized" && <button
+        {!entry.synced && entry.state !== "unauthorized" && entry.state !== "blocked" && <button
           className="btn btn-primary mt-3"
           disabled={isPending || sync.isPending || chainId !== CHAIN_ID}
           onClick={() => sync.mutate(entry)}
