@@ -67,6 +67,7 @@ const EnvSchema = z.object({
   V2_START_BLOCK: z.coerce.number().int().min(0).optional(),
   // Traceability anchor (on-chain product checkpoint commitments).
   TRACEABILITY_ANCHOR_ADDRESS: address.optional(),
+  IDENTITY_ARBITER_REGISTRY_ADDRESS: address.optional(),
 });
 
 export interface Config {
@@ -111,6 +112,7 @@ export interface Config {
   fcmServiceAccountJson: string | null;
   v2Deployment: { escrow: `0x${string}`; startBlock: number } | null;
   traceabilityAnchorAddress: `0x${string}` | null;
+  identityArbiterRegistryAddress: `0x${string}` | null;
   deployment: Deployment;
 }
 
@@ -221,6 +223,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     fcmServiceAccountJson: e.FCM_SERVICE_ACCOUNT_JSON ?? null,
     v2Deployment,
     traceabilityAnchorAddress: (e.TRACEABILITY_ANCHOR_ADDRESS as `0x${string}` | undefined) ?? null,
+    identityArbiterRegistryAddress: (e.IDENTITY_ARBITER_REGISTRY_ADDRESS as `0x${string}` | undefined) ?? null,
     deployment,
   };
 }
