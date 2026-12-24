@@ -2,7 +2,7 @@
 
 ## Status
 
-Architecture baseline for the identity and participant-verification work. This document describes the intended design; it does not claim that DID issuance, business verification, or arbiter credentialing is already implemented.
+The backend now implements provider-gated DID issuance, SIWE wallet linking, independent role-review workflows, DID document resolution, and on-chain registry synchronization. Production issuance remains disabled until a trusted proofing provider, permanent DID domain, independent reviewers, and contract deployment are configured. Business verification and arbiter admission still depend on real provider evidence and human governance; passing a wallet check alone is never sufficient.
 
 ## Goals
 
@@ -70,6 +70,18 @@ A unique constraint on (proofing_issuer, proofing_subject_hash) ensures that the
 
 If a user loses access to a wallet, recovery must be handled through the proofing issuer's recovery process, not by creating a second DID.
 
+### Identity proofing gateway integration
+
+The backend includes an HTTPS server-to-server gateway adapter. Configure `IDENTITY_PROOFING_VERIFY_URL`, `IDENTITY_PROOFING_API_KEY`, `IDENTITY_PROOFING_ISSUER`, `IDENTITY_SUBJECT_HASH_SECRET`, and `DID_WEB_DOMAIN` together; partial configuration prevents startup. The gateway receives the provider proof and authenticated wallet address and must return `verified: true`, the exact configured issuer, a stable opaque `subjectId`, and the same `walletAddress`. Optional role claims must already have been verified by the issuer and include only opaque credential/evidence references.
+
+The gateway must cryptographically bind each proof to the requesting wallet and enforce provider nonce/replay controls. A proof for one wallet cannot be replayed to attach another wallet. Additional wallets must be linked by signing a fresh SIWE message from the new wallet while authenticated with an existing verified wallet. The generic adapter is ready, but a real provider/gateway account and its credentials are still required before identity issuance can be enabled.
+
+### DID Document resolution
+
+A DID such as `did:web:identity.example.com:users:<64-character-subject-hash>` resolves at `https://identity.example.com/users/<64-character-subject-hash>/did.json`. The backend serves this route only when the matching provider-scoped subject exists and remains verified. The returned DID Core document contains only the DID identifier; linked wallets, role claims, provider references, and identity evidence are deliberately excluded from public resolution.
+
+Point the permanent `DID_WEB_DOMAIN` hostname to the existing backend service (or route this path to it through the project's reverse proxy) before enabling issuance. Do not use a preview hostname. The identity page exposes the resolver URL so an owner can verify that their DID document is reachable.
+
 ## Role verification
 
 ### Exporter
@@ -127,6 +139,18 @@ The signing key for credential issuance must be held in a secret manager or mana
 The first release should keep personal data and full credentials off-chain. On-chain contracts may consume only the minimum eligibility result needed for a specific action, such as an approved participant/arbiter registry entry or a revocable status reference.
 
 The contract must not trust a frontend role flag. Any role required for contract authorization must be enforced by contract state or a verifiable, authenticated authorization mechanism.
+
+### Publishing approved credentials to the V2 registry
+
+The Identity & Roles page now has a reviewer-only synchronization panel. It reads the configured registry, checks whether the DID and role commitment are already present, and asks the connected on-chain reviewer wallet to submit the required transactions. The backend returns only the DID, a linked wallet address, role, expiry, and a SHA-256 commitment; it never returns the provider's credential/evidence references. The commitment is calculated over the versioned canonical tuple `["tradeescrow-role-credential-v1", did, role, issuer, credentialRef, evidenceRef, expiresAt]`. It is an audit commitment to the provider-verified database record, not a substitute for the provider's original proof or independent due diligence.
+
+The registry owner can manage the on-chain reviewer allowlist from the Identity & Roles page. Each reviewer must also be included in the same backend `IDENTITY_REVIEWER_WALLETS` setting on Render; the UI checks both allowlists before a reviewer can synchronize credentials. The frontend must be configured with `NEXT_PUBLIC_IDENTITY_ARBITER_REGISTRY_ADDRESS`, and the backend with `IDENTITY_ARBITER_REGISTRY_ADDRESS`. The V2 deploy recorder prints both values. The first role synchronization for a DID registers its primary wallet and DID hash, then publishes the role commitment. Subsequent roles reuse the registered DID controller. A role already rejected, suspended, or revoked on-chain is deliberately blocked from automatic re-approval; it requires a fresh provider credential and independent off-chain review. Secondary wallets still need the on-chain wallet-link request/acceptance flow before they can transact as that DID.
+
+### On-chain registry enforcement
+
+The V2 `IdentityArbiterRegistry` enforces DID-hash uniqueness, requires a newly linked wallet to accept its own wallet-link request, and checks approved, unexpired role credentials at the point of use. A reviewer cannot approve, suspend, or revoke a role belonging to the reviewer's own registered DID, including through another wallet linked to that DID. Approved credentials can be suspended or permanently revoked. Arbiter profile updates replace the complete expertise set rather than silently retaining skills that were removed from the profile.
+
+These contract controls do not automatically synchronize the off-chain identity database. The registry, reviewer allowlist, identity hashes, and approved role commitments still require a governed on-chain registration/synchronization operation before V2 production use. Do not treat an off-chain approval alone as proof that a wallet is eligible in V2.
 
 ## Migration and backward compatibility
 

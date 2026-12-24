@@ -8,7 +8,7 @@ import type { Hex } from "viem";
 import { api, type ApiDeal, type ApiStats } from "@/lib/api";
 import { toDealView, rolesOf, yourMove, nextDeadline, type DealView, type Role } from "@/lib/deal";
 import { formatAmount, shortAddr } from "@/lib/format";
-import { CHAIN, DEPLOYED, ESCROW, FAUCET_URL, GAS_SYMBOL, TOKEN } from "@/lib/chain";
+import { CHAIN, DEPLOYED, ESCROW, ESCROW_V2, FAUCET_URL, GAS_SYMBOL, TOKEN } from "@/lib/chain";
 import { tokenAbi, useMounted, useNow, useTokenInfo, useTx } from "@/lib/hooks";
 import { Stamp } from "@/components/Stamp";
 import { Countdown } from "@/components/Countdown";
@@ -35,7 +35,9 @@ export default function Dashboard() {
   const stats = useQuery({ queryKey: ["stats"], refetchInterval: 15000, queryFn: () => api<ApiStats>("/api/stats") });
   const gas = useBalance({ address, query: { enabled: !!address } });
 
-  const views: DealView[] = (deals.data?.deals ?? []).map((d) => toDealView(d.id as Hex, { ...d, status: d.status as never, amount: d.amount }));
+  const apiDeals = deals.data?.deals ?? [];
+  const contractByDeal = new Map(apiDeals.map((d) => [d.id, d.contractAddress?.toLowerCase() ?? null]));
+  const views: DealView[] = apiDeals.map((d) => toDealView(d.id as Hex, { ...d, status: d.status as never, amount: d.amount }));
   const ctx = { now, balance: token.balance, allowance: token.allowance };
   const q = query.trim().toLowerCase();
   const rows = useMemo(
@@ -125,7 +127,7 @@ export default function Dashboard() {
             const other = roles.includes("exporter") ? d.importer : d.exporter;
             return (
               <li key={d.id}>
-                <Link href={`/deals/${d.id}`} className="grid items-start gap-x-4 gap-y-2 rounded-card py-4 transition-colors hover:bg-sheet/60 sm:items-center sm:grid-cols-[9rem_7rem_minmax(10rem,1fr)_9rem_minmax(9rem,10rem)] sm:px-2">
+                <Link href={contractByDeal.get(d.id) && contractByDeal.get(d.id) === ESCROW_V2?.toLowerCase() ? `/deals/assigned/${d.id}` : `/deals/${d.id}`} className="grid items-start gap-x-4 gap-y-2 rounded-card py-4 transition-colors hover:bg-sheet/60 sm:items-center sm:grid-cols-[9rem_7rem_minmax(10rem,1fr)_9rem_minmax(9rem,10rem)] sm:px-2">
                   <span className="sm:justify-self-start"><Stamp status={d.status} size="sm" /></span>
                   <span className="hash text-steel">{d.id.slice(0, 8)}…{d.id.slice(-4)}</span>
                   <span className="text-sm">

@@ -96,9 +96,9 @@ export async function applyEvent(q: Q, ev: IndexedEvent): Promise<void> {
       const now = ev.blockTime;
       for (const recipient of [...new Set(copy.recipients(deal).map(lower))]) {
         await exec(q,
-          `INSERT IGNORE INTO in_app_notifications (deal_id, event, recipient, title, message, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [ev.dealId, ev.name, recipient, copy.title, copy.message, now]);
+          `INSERT IGNORE INTO in_app_notifications (deal_id, event, recipient, title, message, created_at, contract_address)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [ev.dealId, ev.name, recipient, copy.title, copy.message, now, ev.sourceAddress ?? null]);
       }
     }
   }
@@ -114,6 +114,7 @@ export async function rebuildDeals(q: Q, dealIds: string[]): Promise<void> {
         blockNumber: Number(r.block_number), logIndex: Number(r.log_index), txHash: String(r.tx_hash),
         blockHash: String(r.block_hash), blockTime: Number(r.block_time), dealId: String(r.deal_id),
         name: String(r.name), args: parseJson<Record<string, string>>(r.args),
+        sourceAddress: r.contract_address ? String(r.contract_address) : null,
       });
     }
   }
@@ -159,6 +160,7 @@ export function toOnChainDealView(id: string, d: OnChainDeal): DealRow {
     opened_at: 0,
     updated_block: 0,
     updated_at: 0,
+    contract_address: null,
   } as unknown as DealRow;
 }
 
@@ -167,7 +169,7 @@ export interface DealRow {
   export_deadline: number; dispute_window: number; fee_bps: number; status: StatusName;
   shipped_at: number | null; disputed_at: number | null; evidence_hash: string | null;
   settlement: unknown; opened_block: number; opened_at: number;
-  updated_block: number; updated_at: number;
+  updated_block: number; updated_at: number; contract_address?: string | null;
 }
 
 export function serializeDeal(r: DealRow) {
@@ -188,5 +190,6 @@ export function serializeDeal(r: DealRow) {
     openedBlock: Number(r.opened_block),
     openedAt: Number(r.opened_at),
     updatedAt: Number(r.updated_at),
+    contractAddress: r.contract_address ?? null,
   };
 }

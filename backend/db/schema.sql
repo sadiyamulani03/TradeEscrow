@@ -250,3 +250,17 @@ CREATE TABLE IF NOT EXISTS product_checkpoints (
   KEY product_checkpoints_product (product_id),
   KEY product_checkpoints_anchor (anchored, anchor_retries)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS notification_contact_verifications (
+  wallet_address CHAR(42)        NOT NULL,
+  channel        ENUM('email','sms') NOT NULL,
+  destination    VARCHAR(255)    NOT NULL,
+  code_hash      CHAR(64)        NOT NULL,
+  expires_at     BIGINT UNSIGNED NOT NULL,
+  attempts       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (wallet_address, channel, destination),
+  KEY notification_contact_verification_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE in_app_notifications ADD COLUMN contract_address CHAR(42) NULL;

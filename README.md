@@ -6,6 +6,16 @@ Non-custodial stablecoin escrow for cross-border trade. An importer's payment is
 
 **Status:** working prototype for a test network (Polygon Amoy, chain 80002). The token is a mock with no value. The contracts are not audited. See [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
 
+## One application, verified roles and neutral arbiter assignment
+
+TradeEscrow has one application and one deal-creation experience. A verified person has one provider-derived DID and may hold multiple independently reviewed roles (importer, exporter and/or arbiter). Multiple wallets can be linked to the same DID; a wallet cannot be used to create a second identity.
+
+Neither trading party chooses, nominates or replaces the arbiter. New deals require approved exporter/importer role credentials and use a vetted arbiter pool with skill, availability, capacity and DID-scoped conflict checks. Chainlink VRF supplies the random selection. Product traceability records append-only checkpoint commitments while keeping documents and personal information off-chain.
+
+Existing deals remain on their original immutable escrow contract and continue to work in the same TradeEscrow dashboard, activity feed and database. The new neutral-assignment contract is an additional on-chain deployment behind the same application, not a separate product, website, hosting service or database.
+
+The new-deal flow remains fail-closed until a trusted identity-proofing provider, permanent DID domain, independent reviewers, registry and funded VRF subscription are configured. Polygon Amoy deployment and production service configuration are not represented as complete until the on-chain and browser-wallet smoke tests pass.
+
 ## How a deal ends
 
 | Situation | Outcome |
@@ -21,9 +31,9 @@ The owner can pause **new** deals and set the fee for **new** deals (hard cap 3%
 ## What's in the repo
 
 ```
-contracts/    Solidity 0.8.20, Foundry, OpenZeppelin 5   TradeEscrow, MockDDSC
-backend/      Fastify, TypeScript, viem, MySQL 8         event indexer, REST API, wallet sign-in
-frontend/     Next.js 16, React 19, Tailwind 4, wagmi    dashboard, deal wizard, deal page, public activity feed
+contracts/    Solidity 0.8.20, Foundry, OpenZeppelin 5   escrow, identity registry, VRF selector, traceability
+backend/      Fastify, TypeScript, viem, MySQL 8         dual-contract indexers, DID/role APIs, notifications
+frontend/     Next.js 16, React 19, Tailwind 4, wagmi    one dashboard, identity center, neutral deal flow, tracking
 scripts/      deploy recorder, local demo, smoke test
 deployments/  one JSON per chain: the single source of truth for addresses
 docs/         architecture, security, deployment, demo script, pitch
@@ -137,7 +147,7 @@ Any deal page has an "Export as PDF" button that uses the browser's print-to-PDF
 
 ## Email notifications (optional)
 
-An email notification interface (`backend/src/email.ts`) is wired in. By default a no-op provider is used -- no email is sent. To enable, set `EMAIL_PROVIDER` to `smtp`, `resend` or `sendgrid` plus the matching `SMTP_*` / `RESEND_*` credentials. Notifications are idempotent (recorded per deal + event) and are only dispatched after the corresponding on-chain event is confirmed. Never commit email credentials.
+Email and SMS notification transports are available through Resend and MSG91. Email is disabled by default; set `EMAIL_PROVIDER=resend` with `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. SMS requires `MSG91_AUTH_KEY` and `MSG91_FLOW_TEMPLATE_ID`. Contacts must be verified and consented before delivery. Delivery rows are idempotent and retried with bounded attempts. Browser push enrollment is not enabled yet; do not treat the server-side FCM transport as a working browser subscription. Never commit provider credentials.
 
 ## Transaction state handling
 

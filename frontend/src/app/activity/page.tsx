@@ -7,6 +7,7 @@ import { api, type ApiDeal, type ApiStats } from "@/lib/api";
 import { toDealView, STATUS, type StatusName } from "@/lib/deal";
 import { formatAmount, fmtDateTime, shortAddr } from "@/lib/format";
 import { useMounted } from "@/lib/hooks";
+import { ESCROW_V2 } from "@/lib/chain";
 import { Stamp } from "@/components/Stamp";
 import { SkeletonRows } from "@/components/Skeleton";
 
@@ -71,7 +72,7 @@ export default function Activity() {
             const view = toDealView(d.id as Hex, { ...d, status: d.status as never, amount: d.amount });
             return (
               <li key={d.id}>
-                <Link href={`/deals/${d.id}`} className="grid items-center gap-x-4 gap-y-1 rounded-card py-3.5 transition-colors hover:bg-sheet/60 sm:grid-cols-[10rem_1fr_9rem_10rem_8rem] sm:px-2">
+                <Link href={d.contractAddress?.toLowerCase() === ESCROW_V2?.toLowerCase() ? `/deals/assigned/${d.id}` : `/deals/${d.id}`} className="grid items-center gap-x-4 gap-y-1 rounded-card py-3.5 transition-colors hover:bg-sheet/60 sm:grid-cols-[10rem_1fr_9rem_10rem_8rem] sm:px-2">
                   <span className="hash text-steel">{d.id.slice(0, 10)}…{d.id.slice(-4)}</span>
                   <span className="text-sm text-steel">{shortAddr(view.exporter)} → {shortAddr(view.importer)}</span>
                   <span className="num font-semibold sm:text-right">{formatAmount(view.amount, stats.data?.tokenDecimals ?? 2)}</span>

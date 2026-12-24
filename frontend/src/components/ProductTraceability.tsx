@@ -13,7 +13,7 @@ import type { DealView } from "@/lib/deal";
 
 type Product = { id: string; trackingToken: string; name: string; description: string | null; quantity: number; unit: string; originCountry: string | null; createdAt: number };
 type Checkpoint = { id: number; type: string; eventAt: number; receivedAt: number; actor: string; actorDid: string | null; location: string | null; countryCode: string | null; notes: string | null; evidenceHash: string | null; visibility: string; previousHash: string | null; checkpointHash: string; correctionOf: number | null };
-type Trace = { product: { id: string; name: string; description: string | null; quantity: number; unit: string }; anchor: { registered: boolean; latestHash: string | null; checkpointCount: number; matchesOffchain: boolean; unavailable?: boolean } | null; checkpoints: Checkpoint[] };
+type Trace = { product: { id: string; name: string; description: string | null; quantity: number; unit: string; initialCheckpointHash: string | null }; anchor: { registered: boolean; latestHash: string | null; checkpointCount: number; matchesOffchain: boolean; unavailable?: boolean } | null; checkpoints: Checkpoint[] };
 type CheckpointForm = { type: string; location: string; countryCode: string; notes: string; visibility: "public" | "participants" };
 
 const EXPORT_EVENTS = ["manufactured", "quality_checked", "packed", "handed_to_carrier", "departed_origin", "export_cleared"];
@@ -80,7 +80,7 @@ export function ProductTraceability({ deal }: { deal: DealView }) {
       <label className="block text-sm">Description (optional)<textarea className="field mt-1" rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
       <button className="btn btn-primary" disabled={createProduct.isPending || !name.trim() || !(Number(quantity) > 0) || !unit.trim()}>{createProduct.isPending ? "Registering…" : "Register product"}</button>
       {createProduct.isError && <p role="alert" className="text-sm text-port">{createProduct.error.message}</p>}
-      <p className="text-xs text-steel">Requires an approved exporter role. {TRACEABILITY_ANCHOR ? "Product and checkpoint hashes are committed to the configured Polygon anchor contract; documents and personal data remain off-chain." : "On-chain anchoring is not configured yet; checkpoints currently use the off-chain hash chain only."}</p>
+      <p className="text-xs text-steel">Only the deal exporter can register a product. {TRACEABILITY_ANCHOR ? "Product and checkpoint hashes are committed to the configured Polygon anchor contract; documents and personal data remain off-chain." : "On-chain anchoring is not configured yet; checkpoints currently use the off-chain hash chain only."}</p>
     </form>}
 
     {products.isLoading && <p className="text-sm text-steel">Loading products…</p>}
@@ -98,24 +98,48 @@ function ProductCard({ product, exporter, importer, dealId, dealExporter, dealIm
   async function anchorMissingCheckpoints() {
     if (!TRACEABILITY_ANCHOR || !trace.data) return;
     const productKey = keccak256(toBytes(product.id));
+    const initialHash = trace.data.product.initialCheckpointHash;
+    if (!initialHash || !/^[a-f0-9]{64}$/i.test(initialHash.replace(/^0x/, ""))) {
+      throw new Error("The initial product commitment is missing or invalid. Manual review is required.");
+    }
+
     let count = trace.data.anchor?.checkpointCount ?? 0;
     let head = (trace.data.anchor?.latestHash ?? zeroHash) as Hex;
     if (!trace.data.anchor?.registered) {
       if (!exporter) throw new Error("The exporter must register this product on-chain first.");
       const registered = await anchorTx.run("Register product commitment", { address: TRACEABILITY_ANCHOR, abi: traceabilityAbi, functionName: "registerProduct", args: [productKey, dealId, dealExporter as Address, dealImporter as Address] });
-      if (!registered) return;
-      count = 0; head = zeroHash;
+      if (!registered) { await queryClient.invalidateQueries({ queryKey: ["trace", product.id] }); return; }
+      count = 0;
+      head = zeroHash;
     }
-    if (count > trace.data.checkpoints.length) throw new Error("On-chain checkpoint count is ahead of the off-chain record. Manual review is required.");
-    if (count === trace.data.checkpoints.length && count > 0) {
-      const finalHash = `0x${trace.data.checkpoints[count - 1]!.checkpointHash.replace(/^0x/, "")}`.toLowerCase();
+
+    // The initial product hash is checkpoint 1 on-chain but is represented as
+    // the predecessor of the first shipment checkpoint in the off-chain chain.
+    if (count === 0) {
+      const initialReceipt = await anchorTx.run("Anchor initial product commitment", {
+        address: TRACEABILITY_ANCHOR, abi: traceabilityAbi, functionName: "anchorCheckpoint",
+        args: [productKey, zeroHash, `0x${initialHash.replace(/^0x/, "")}` as Hex],
+      });
+      if (!initialReceipt) { await queryClient.invalidateQueries({ queryKey: ["trace", product.id] }); return; }
+      count = 1;
+      head = `0x${initialHash.replace(/^0x/, "")}` as Hex;
+    }
+
+    const anchoredOffchainCount = count - 1;
+    if (anchoredOffchainCount > trace.data.checkpoints.length) {
+      throw new Error("On-chain checkpoint count is ahead of the off-chain record. Manual review is required.");
+    }
+    if (anchoredOffchainCount === trace.data.checkpoints.length) {
+      const finalHash = anchoredOffchainCount === 0
+        ? `0x${initialHash.replace(/^0x/, "")}`.toLowerCase()
+        : `0x${trace.data.checkpoints[anchoredOffchainCount - 1]!.checkpointHash.replace(/^0x/, "")}`.toLowerCase();
       if (finalHash !== head.toLowerCase()) throw new Error("The on-chain head differs from the final off-chain checkpoint. Automatic repair is unsafe.");
     }
-    for (const checkpoint of trace.data.checkpoints.slice(count)) {
+    for (const checkpoint of trace.data.checkpoints.slice(anchoredOffchainCount)) {
       const expectedPrevious = checkpoint.previousHash ? `0x${checkpoint.previousHash.replace(/^0x/, "")}`.toLowerCase() : zeroHash;
       if (expectedPrevious !== head.toLowerCase()) throw new Error("The checkpoint chain does not continue from the on-chain hash. Anchoring stopped for safety.");
       const receipt = await anchorTx.run("Anchor product checkpoint", { address: TRACEABILITY_ANCHOR, abi: traceabilityAbi, functionName: "anchorCheckpoint", args: [productKey, head, `0x${checkpoint.checkpointHash.replace(/^0x/, "")}` as Hex] });
-      if (!receipt) return;
+      if (!receipt) { await queryClient.invalidateQueries({ queryKey: ["trace", product.id] }); return; }
       head = `0x${checkpoint.checkpointHash.replace(/^0x/, "")}` as Hex;
     }
     await queryClient.invalidateQueries({ queryKey: ["trace", product.id] });

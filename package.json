@@ -23,7 +23,9 @@
     "demo": "node --experimental-strip-types scripts/demo.ts",
     "chain:local": "anvil",
     "deploy:local": "cd contracts && DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 forge script script/Deploy.s.sol:Deploy --rpc-url http://127.0.0.1:8545 --broadcast --chain-id 31337 && cd .. && node scripts/record-deployment.mjs 31337",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "deploy:amoy:v2": "cd contracts && forge script script/DeployV2.s.sol:DeployV2 --rpc-url $AMOY_RPC_URL --broadcast --chain-id 80002 && cd .. && node scripts/record-v2-deployment.mjs 80002",
+    "check:deployments": "node scripts/check-deployments.mjs"
   },
   "overrides": {
     "ws": "^8.23.1",

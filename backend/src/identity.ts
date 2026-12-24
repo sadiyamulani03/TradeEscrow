@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { exec, one, rows, tx, type Pool } from "./db.js";
 import type { IdentityProofingConfig } from "./identity-provider.js";
 
@@ -7,7 +7,7 @@ export type RoleStatus = "pending" | "approved" | "rejected" | "suspended" | "re
 export type IdentityRole = "importer" | "exporter" | "arbiter";
 
 export class IdentityError extends Error {
-  constructor(message: string, readonly code: "NOT_FOUND" | "NOT_VERIFIED" | "WALLET_ALREADY_LINKED" | "INVALID_WALLET" | "FORBIDDEN" | "INVALID_REVIEW" = "NOT_FOUND") {
+  constructor(message: string, readonly code: "NOT_FOUND" | "NOT_VERIFIED" | "WALLET_ALREADY_LINKED" | "WALLET_LINK_REQUIRED" | "INVALID_WALLET" | "FORBIDDEN" | "INVALID_REVIEW" = "NOT_FOUND") {
     super(message);
     this.name = "IdentityError";
   }
@@ -137,6 +137,7 @@ export interface PendingRoleReview {
   role: IdentityRole;
   createdAt: number;
   issuer: string;
+  expiresAt: number | null;
 }
 
 export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleReview[]> {
@@ -146,9 +147,10 @@ export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleRev
     role: IdentityRole;
     created_at: number;
     issuer: string;
+    expires_at: number | null;
   }>(
     pool,
-    `SELECT c.id AS credential_id, s.did, c.role, c.created_at, c.issuer
+    `SELECT c.id AS credential_id, s.did, c.role, c.created_at, c.issuer, c.expires_at
      FROM identity_role_credentials c
      JOIN identity_subjects s ON s.id = c.identity_id
      WHERE c.status = 'pending' AND s.status = 'verified'
@@ -160,7 +162,76 @@ export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleRev
     role: r.role,
     createdAt: Number(r.created_at),
     issuer: r.issuer,
+    expiresAt: r.expires_at === null ? null : Number(r.expires_at),
   }));
+}
+
+export interface ApprovedRoleRegistryEntry {
+  did: string;
+  wallet: string;
+  role: IdentityRole;
+  expiresAt: number;
+  proofHash: `0x${string}`;
+}
+
+/**
+ * Return only the latest currently approved role per DID, with a deterministic
+ * SHA-256 commitment to its provider-issued opaque references. No evidence refs
+ * or personal data are exposed to the reviewer UI.
+ */
+export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.floor(Date.now() / 1000), reviewerWallet?: string) {
+  const approved = await rows<{
+    did: string;
+    wallet_address: string;
+    role: IdentityRole;
+    issuer: string;
+    credential_ref: string | null;
+    evidence_ref: string | null;
+    expires_at: number;
+  }>(
+    pool,
+    `SELECT s.did,
+            (SELECT primary_wallet.wallet_address FROM identity_wallets primary_wallet
+             WHERE primary_wallet.identity_id = s.id
+             ORDER BY primary_wallet.linked_at ASC, primary_wallet.wallet_address ASC LIMIT 1) AS wallet_address,
+            c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
+     FROM identity_role_credentials c
+     JOIN identity_subjects s ON s.id = c.identity_id
+     WHERE s.status = 'verified'
+       AND (? IS NULL OR NOT EXISTS (
+         SELECT 1 FROM identity_wallets reviewer_wallet
+         WHERE reviewer_wallet.identity_id = s.id AND reviewer_wallet.wallet_address = ?
+       ))
+       AND c.status = 'approved'
+       AND c.expires_at IS NOT NULL
+       AND c.expires_at > ?
+       AND c.id = (
+         SELECT MAX(latest.id) FROM identity_role_credentials latest
+         WHERE latest.identity_id = c.identity_id AND latest.role = c.role
+       )
+     GROUP BY c.id, s.id, s.did, c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
+     ORDER BY s.did, c.role`,
+    [reviewerWallet?.toLowerCase() ?? null, reviewerWallet?.toLowerCase() ?? null, now],
+  );
+  return approved.map((row): ApprovedRoleRegistryEntry => {
+    const expiresAt = Number(row.expires_at);
+    const commitment = createHash("sha256").update(JSON.stringify([
+      "tradeescrow-role-credential-v1",
+      row.did,
+      row.role,
+      row.issuer,
+      row.credential_ref,
+      row.evidence_ref,
+      expiresAt,
+    ])).digest("hex");
+    return {
+      did: row.did,
+      wallet: row.wallet_address,
+      role: row.role,
+      expiresAt,
+      proofHash: `0x${commitment}`,
+    };
+  });
 }
 
 /**
@@ -200,15 +271,20 @@ export async function reviewRoleCredential(
       id: number;
       identity_id: number;
       status: RoleStatus;
+      expires_at: number | null;
     }>(
       connection,
-      `SELECT id, identity_id, status FROM identity_role_credentials
+      `SELECT id, identity_id, status, expires_at FROM identity_role_credentials
        WHERE id = ? FOR UPDATE`,
       [input.credentialId],
     );
     if (!credential) throw new IdentityError("Role credential not found.");
     if (credential.status !== "pending") {
       throw new IdentityError("Only pending role credentials can be reviewed.", "NOT_VERIFIED");
+    }
+    if (input.decision === "approved" && credential.expires_at !== null
+      && input.expiresAt! > Number(credential.expires_at)) {
+      throw new IdentityError("A role credential cannot be approved beyond the provider-issued expiry.", "INVALID_REVIEW");
     }
 
     const subject = await one<{ status: IdentityStatus }>(
@@ -284,7 +360,10 @@ export async function registerProofedIdentity(
     throw new Error("Identity proofing provider issuer is invalid");
   }
 
-  const verified = await config.provider.verifyProof(input.proof);
+  const verified = await config.provider.verifyProof(input.proof, wallet);
+  if (verified.walletAddress.toLowerCase() !== wallet) {
+    throw new IdentityError("The identity proof is not bound to the authenticated wallet.", "INVALID_REVIEW");
+  }
   if (!verified.subjectId || verified.subjectId.length > 512) {
     throw new IdentityError("The proofing provider returned an invalid subject.", "INVALID_REVIEW");
   }
@@ -314,6 +393,7 @@ export async function registerProofedIdentity(
       [config.provider.issuer, subjectHash],
     );
 
+    const createdIdentity = !identity;
     if (!identity) {
       const inserted = await exec(
         connection,
@@ -337,6 +417,12 @@ export async function registerProofedIdentity(
       throw new IdentityError("This wallet is already linked to a different identity.", "WALLET_ALREADY_LINKED");
     }
     if (!linked) {
+      if (!createdIdentity) {
+        throw new IdentityError(
+          "This verified identity already exists. Sign in with one of its linked wallets and use the signed wallet-link flow.",
+          "WALLET_LINK_REQUIRED",
+        );
+      }
       await exec(
         connection,
         "INSERT INTO identity_wallets (wallet_address, identity_id, linked_at, verified_at) VALUES (?, ?, ?, ?)",
@@ -346,15 +432,22 @@ export async function registerProofedIdentity(
 
     let queuedRoles = 0;
     for (const claim of verified.roles ?? []) {
-      const existing = await one<{ id: number }>(
+      const existing = await one<{ id: number; status: RoleStatus; expires_at: number | null }>(
         connection,
-        `SELECT id FROM identity_role_credentials
+        `SELECT id, status, expires_at FROM identity_role_credentials
          WHERE identity_id = ? AND role = ?
-           AND (status = 'pending' OR (status = 'approved' AND (expires_at IS NULL OR expires_at > ?)))
-         LIMIT 1 FOR UPDATE`,
-        [identity.id, claim.role, now],
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [identity.id, claim.role],
       );
-      if (existing) continue;
+      if (existing && (existing.status === "pending" ||
+        (existing.status === "approved" && (existing.expires_at === null || Number(existing.expires_at) > now)))) continue;
+      if (existing && (existing.status === "rejected" || existing.status === "suspended" || existing.status === "revoked")) {
+        throw new IdentityError(
+          `The ${claim.role} credential was previously ${existing.status}; a new provider proof cannot silently reinstate it.`,
+          "NOT_VERIFIED",
+        );
+      }
+      // An expired credential may be replaced only after the provider supplies fresh proof.
       await exec(
         connection,
         `INSERT INTO identity_role_credentials

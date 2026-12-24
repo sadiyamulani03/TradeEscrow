@@ -9,8 +9,11 @@ import { CHAIN } from "@/lib/chain";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/deals/new", label: "New deal" },
+  { href: "/deals/new", label: "Create a deal" },
   { href: "/activity", label: "Activity" },
+  { href: "/identity", label: "Identity & roles" },
+  { href: "/settings/notifications", label: "Notifications" },
+
 ];
 
 export function Header() {

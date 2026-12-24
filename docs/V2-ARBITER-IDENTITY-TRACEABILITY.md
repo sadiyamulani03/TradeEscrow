@@ -12,7 +12,7 @@ The registry does not prove that two independently issued DIDs belong to differe
 
 ## Arbiter pool and assignment
 
-Only approved, unexpired `arbiter` credentials can create an arbiter profile. Profiles include active/available flags, a case capacity, and skill hashes. The registry also supports reviewer-recorded conflicts. Exporters and importers cannot call the selection service: only the configured `TradeEscrowV2` requester can request selection.
+Only approved, unexpired `arbiter` credentials can create an arbiter profile. Profiles include active/available flags, a case capacity, and skill hashes. Approved arbiters can manage their own profile from the Identity & Roles page; profile updates replace the full skill set. On-chain reviewers can record or clear arbiter/party conflicts from the same page. Conflicts are keyed to the party's DID as well as the submitted wallet, so linking another wallet cannot bypass a recorded conflict. Exporters and importers cannot call the selection service: only the configured `TradeEscrowV2` requester can request selection.
 
 `ArbiterSelectionVRF` snapshots every eligible registry arbiter at request time. It excludes the exporter, importer, conflicts, inactive/unavailable arbiters, expired credentials, full capacity, and candidates missing required skills. Chainlink VRF v2.5 supplies the random word. The selector uses rejection sampling to avoid modulo bias, rechecks eligibility at fulfillment, reserves capacity, then calls the escrow callback. A failed/invalidated request must be submitted again; there is no weak-entropy fallback. The pool is bounded at 100 registered arbiter profiles per selection request to cap callback-independent request gas.
 
@@ -20,23 +20,24 @@ The selection contract must be added as a consumer to the funded Chainlink VRF v
 
 ## Traceability commitments
 
-`TraceabilityAnchor` registers a product against a deal and allows only its exporter/importer to append a checkpoint commitment whose `previousHash` equals the current on-chain head. The contract stores only hashes and participant addresses. Raw documents, personal information, exact private locations, and evidence files stay off-chain. The backend currently maintains an off-chain checkpoint hash chain and public QR tracking view; connecting checkpoint writes to this anchor and verifying on-chain proofs in the API/frontend remains an integration step.
+`TraceabilityAnchor` registers a product against a deal and allows only its exporter/importer to append a checkpoint commitment whose `previousHash` equals the current on-chain head. The contract stores only hashes and participant addresses. Raw documents, personal information, exact private locations, and evidence files stay off-chain. The backend maintains the off-chain checkpoint hash chain and public QR tracking view. The V1 and V2 deal detail pages include the product traceability component; participant and public tracking APIs compare the off-chain checkpoint head/count with the configured anchor contract. Checkpoint anchoring and recovery are available when the anchor address is configured. Production use still requires deploying the anchor with the correct V1/V2 escrow addresses and setting the backend and frontend anchor variables.
 
 ## Deployment outline (Polygon Amoy)
 
 1. Keep the existing V1 deployment untouched. Use the already deployed mDDSC token address as `TOKEN`.
 2. Create and fund a Chainlink VRF v2.5 subscription; configure coordinator/key hash from the official supported-networks page.
-3. Set `DEPLOYER_PRIVATE_KEY`, `TOKEN`, `VRF_SUBSCRIPTION_ID`, `AMOY_RPC_URL`, and optionally `TREASURY`, `FEE_BPS`, `VRF_CONFIRMATIONS`, `VRF_CALLBACK_GAS_LIMIT`, and `VRF_NATIVE_PAYMENT`.
-4. Run `npm run deploy:amoy:v2` from the repository root. Save the four printed addresses: registry, selector, escrowV2, and traceability anchor.
+3. Set `DEPLOYER_PRIVATE_KEY`, `TOKEN`, `VRF_SUBSCRIPTION_ID`, `AMOY_RPC_URL`, and optionally `TREASURY`, `FEE_BPS`, `VRF_CONFIRMATIONS`, `VRF_CALLBACK_GAS_LIMIT`, and `VRF_NATIVE_PAYMENT`. Set `REGISTRY_OWNER` and `TRACEABILITY_OWNER` to governance/multisig wallets when available; the deployment script transfers those contracts from the temporary deployer before finishing.
+4. Run `npm run deploy:amoy:v2` from the repository root. The command deploys the four-contract V2 suite and runs `scripts/record-v2-deployment.mjs`, which writes a separate V2 manifest to `deployments/v2/80002.json` and matching backend/frontend copies. It prints the exact Render and Vercel environment values. It does not alter the existing V1 deployment manifests.
 5. Add the selector address as a consumer to the VRF subscription. Without this step, VRF requests will fail.
 6. Configure the registry reviewer wallet(s), register provider-verified DID hashes, issue expiring role credentials, and set arbiter profiles/skills. Set conflicts through the reviewer process.
 7. Verify the deployment on Amoy and run the V2 contract tests before enabling V2 in the app.
 
-The current deploy script is intentionally separate from the existing V1 deployment script. It does not automatically publish addresses into the backend/frontend deployment manifests. Set `LEGACY_ESCROW` to the existing V1 escrow address if the traceability anchor should validate V1 deals as well as V2 deals. Copy the printed V2 escrow and anchor addresses into the frontend/backend environment variables and set `V2_START_BLOCK` to the actual V2 escrow deployment block.
+The V2 deploy script is intentionally separate from the existing V1 deployment script. Its recorder stores a separate V2 manifest and never overwrites V1 addresses. Set `LEGACY_ESCROW` to the existing V1 escrow address if the traceability anchor should validate V1 deals as well as V2 deals. Apply the printed V2 escrow and anchor addresses to the existing Render/Vercel services and set `V2_START_BLOCK` to the actual V2 escrow deployment block.
 
 ## Remaining integration gates
 
-- Connect the trusted identity provider to `IdentityProofingProvider`; the adapter and provider account credentials are not available in this repository snapshot. No fake verification is enabled.
-- Deploy the V2 suite and configure the V2 frontend route, backend V2 indexer, and contract addresses; verify pending and fulfilled VRF selections end-to-end.
-- Deploy the revised TraceabilityAnchor with the appropriate V1/V2 escrow addresses and configure its address in backend/frontend environments; execute Foundry tests and end-to-end wallet transaction checks.
+- Connect a real trusted identity provider to `IdentityProofingProvider`; the HTTPS adapter exists, but provider account credentials and the provider's actual deduplication/proof-validation contract are not available in this repository snapshot. No fake verification is enabled.
+- Deploy the V2 suite, add the selector as a funded VRF subscription consumer, configure the V2 frontend/backend addresses, and verify pending and fulfilled VRF selections end-to-end.
+- Configure the on-chain registry reviewer allowlist and execute the governed DID/role registration transactions. Off-chain role approval is not automatically treated as an on-chain V2 credential.
+- Deploy the TraceabilityAnchor with the appropriate V1/V2 escrow addresses and configure its address in backend/frontend environments; execute Amoy wallet transaction checks.
 - Execute Foundry tests, backend/frontend typechecks and tests, and deployment smoke tests in an environment with Foundry, MySQL 8, Node workspace dependencies, and Amoy RPC/subscription access.

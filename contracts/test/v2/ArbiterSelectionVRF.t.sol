@@ -162,6 +162,10 @@ contract ArbiterSelectionVRFTest is Test {
     }
 
     function test_conflictedArbiterExcluded() public {
+        registry.registerIdentity(exporter, keccak256("exporter-did"));
+        registry.registerIdentity(importer, keccak256("importer-did"));
+        registry.reviewRole(exporter, keccak256("exporter"), true, keccak256("exporter-proof"), uint40(block.timestamp + 30 days));
+        registry.reviewRole(importer, keccak256("importer"), true, keccak256("importer-proof"), uint40(block.timestamp + 30 days));
         registry.setConflict(a1, exporter, true);
         bytes32[] memory skills = new bytes32[](1);
         skills[0] = SKILL;

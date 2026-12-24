@@ -22,6 +22,7 @@ export interface ApiDeal {
   exportDeadline: number; disputeWindow: number; feeBps: number; status: string;
   shippedAt: number | null; disputedAt: number | null; evidenceHash: string | null;
   settlement: Record<string, string | number | boolean> | null; openedAt: number; updatedAt: number;
+  contractAddress?: string | null;
 }
 export interface ApiTimelineEvent { event: string; blockNumber: number; txHash: string; time: number; args: Record<string, string> }
 export interface ApiStats { totalDeals: number; byStatus: Record<string, number>; lockedAmount: string; settledAmount: string; feesCollected: string; tokenDecimals: number }

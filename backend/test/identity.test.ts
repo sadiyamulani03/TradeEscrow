@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { exec, one, type Pool } from "../src/db.js";
-import { getIdentityForWallet, linkVerifiedWallet, registerProofedIdentity, reviewRoleCredential } from "../src/identity.js";
+import { getIdentityForWallet, linkVerifiedWallet, listApprovedRoleRegistryEntries, registerProofedIdentity, reviewRoleCredential } from "../src/identity.js";
 import type { IdentityProofingConfig } from "../src/identity-provider.js";
 import { createTestDb } from "./helpers.js";
 
@@ -79,6 +79,36 @@ describe("identity registry service", () => {
     await expect(linkVerifiedWallet(db, wallet(1), "not-an-address")).rejects.toMatchObject({ code: "INVALID_WALLET" });
     await expect(linkVerifiedWallet(db, wallet(1), wallet(1))).rejects.toMatchObject({ code: "INVALID_WALLET" });
   });
+  it("returns only the latest active approved role as a privacy-preserving on-chain commitment", async () => {
+    const id = await seedIdentity();
+    await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, credential_ref, evidence_ref, expires_at, created_at, updated_at) VALUES (?, 'exporter', 'approved', 'issuer-a', 'credential-a', 'vault/ref-a', 1900000000, 1800000000, 1800000000)",
+      [id],
+    );
+    await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, credential_ref, evidence_ref, expires_at, created_at, updated_at) VALUES (?, 'importer', 'approved', 'issuer-a', 'credential-b', 'vault/ref-b', 1900000000, 1800000000, 1800000000)",
+      [id],
+    );
+    // A newer pending application supersedes an older approval for the same role.
+    await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'exporter', 'pending', 'issuer-a', 1800000010, 1800000010)",
+      [id],
+    );
+
+    const entries = await listApprovedRoleRegistryEntries(db, 1800000100);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      did: expect.stringMatching(/^did:web:/),
+      wallet: wallet(1),
+      role: "importer",
+      expiresAt: 1900000000,
+      proofHash: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+    });
+    expect(JSON.stringify(entries)).not.toContain("vault/ref-b");
+    expect(JSON.stringify(entries)).not.toContain("credential-b");
+    expect(await listApprovedRoleRegistryEntries(db, 1800000100, wallet(1))).toEqual([]);
+  });
+
   it("allows an independent reviewer to approve a pending role and records an audit event", async () => {
     const id = await seedIdentity();
     const created = await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'exporter', 'pending', 'proofing-provider', 1800000000, 1800000000)", [id]);
@@ -91,6 +121,22 @@ describe("identity registry service", () => {
     expect(credential).toMatchObject({ status: "approved", reviewed_by: wallet(9), expires_at: 1_900_000_000 });
     const audit = await one<{ reviewer_wallet: string; from_status: string; to_status: string; reason: string }>(db, "SELECT reviewer_wallet, from_status, to_status, reason FROM identity_role_review_events WHERE credential_id = ?", [created.insertId]);
     expect(audit).toMatchObject({ reviewer_wallet: wallet(9), from_status: "pending", to_status: "approved", reason: "Provider evidence independently checked." });
+  });
+
+  it("does not allow a reviewer to extend a provider-issued role expiry", async () => {
+    const id = await seedIdentity();
+    const created = await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, expires_at, created_at, updated_at) VALUES (?, 'arbiter', 'pending', 'proofing-provider', 1850000000, 1800000000, 1800000000)",
+      [id],
+    );
+    await expect(reviewRoleCredential(db, {
+      credentialId: Number(created.insertId),
+      reviewerWallet: wallet(9),
+      decision: "approved",
+      reason: "Provider evidence independently checked.",
+      expiresAt: 1900000000,
+      now: 1800000100,
+    })).rejects.toMatchObject({ code: "INVALID_REVIEW" });
   });
 
   it("prevents a person from reviewing their own role credential", async () => {
@@ -125,24 +171,56 @@ describe("identity registry service", () => {
       didWebDomain: "identity.example.org",
       provider: {
         issuer: "https://proofing.example.org",
-        async verifyProof(proof) {
-          if (proof !== "valid-provider-proof") throw new Error("invalid proof");
+        async verifyProof(proof, walletAddress) {
+          if (!["valid-provider-proof", "valid-provider-proof-for-wallet-2"].includes(proof)) throw new Error("invalid proof");
           return {
             subjectId: "provider-stable-subject-123",
+            walletAddress,
             roles: [{ role: "importer", credentialRef: "cred-123", evidenceRef: "vault/object-456" }],
           };
         },
       },
     };
     const first = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(1), now: 1_800_000_000 });
-    const second = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(2), now: 1_800_000_010 });
-    expect(first.did).toBe(second.did);
+    await expect(registerProofedIdentity(db, config, { proof: "valid-provider-proof-for-wallet-2", wallet: wallet(2), now: 1_800_000_010 }))
+      .rejects.toMatchObject({ code: "WALLET_LINK_REQUIRED" });
+    await linkVerifiedWallet(db, wallet(1), wallet(2), 1_800_000_010);
     expect(first.did).toMatch(/^did:web:identity\.example\.org:users:[a-f0-9]{64}$/);
     expect(first.did).not.toContain("provider-stable-subject-123");
-    expect(second.queuedRoles).toBe(0);
     const result = await getIdentityForWallet(db, wallet(2));
     expect(result?.wallets.map((w) => w.address).sort()).toEqual([wallet(1), wallet(2)].sort());
     expect(result?.roles).toMatchObject([{ role: "importer", status: "pending" }]);
+  });
+
+  it("does not reissue a rejected, suspended, or revoked role from a later provider proof", async () => {
+    const config: IdentityProofingConfig = {
+      subjectHashSecret: "test-subject-hash-secret-that-is-long-enough",
+      didWebDomain: "identity.example.org",
+      provider: {
+        issuer: "https://proofing.example.org",
+        async verifyProof(_proof, walletAddress) {
+          return {
+            subjectId: "stable-subject-for-role-revocation",
+            walletAddress,
+            roles: [{ role: "arbiter", credentialRef: "fresh-credential", evidenceRef: "vault/fresh" }],
+          };
+        },
+      },
+    };
+    await registerProofedIdentity(db, config, {
+      proof: "initial-provider-proof",
+      wallet: wallet(1),
+      now: 1_800_000_000,
+    });
+    const identity = await one<{ id: number }>(db, "SELECT id FROM identity_subjects WHERE issuer = ?", ["https://proofing.example.org"]);
+    for (const status of ["rejected", "suspended", "revoked"] as const) {
+      await exec(db, "UPDATE identity_role_credentials SET status = ?, updated_at = 1800000000 WHERE identity_id = ? AND role = 'arbiter'", [status, identity!.id]);
+      await expect(registerProofedIdentity(db, config, {
+        proof: "fresh-provider-proof",
+        wallet: wallet(1),
+        now: 1_800_000_100,
+      })).rejects.toMatchObject({ code: "NOT_VERIFIED" });
+    }
   });
 
   it("does not let a provider proof reassign a wallet already owned by another identity", async () => {
@@ -152,7 +230,7 @@ describe("identity registry service", () => {
       didWebDomain: "identity.example.org",
       provider: {
         issuer: "https://other-proofing.example.org",
-        async verifyProof() { return { subjectId: "different-person" }; },
+        async verifyProof(_proof, walletAddress) { return { subjectId: "different-person", walletAddress }; },
       },
     };
     await expect(registerProofedIdentity(db, config, { proof: "valid", wallet: wallet(1) }))
