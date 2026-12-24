@@ -43,7 +43,7 @@ const manifest = {
   explorer: explorers[chainId] ?? "",
   recordedAt: new Date().toISOString(),
 };
-const json = JSON.stringify(manifest, null, 2) + "\\n";
+const json = JSON.stringify(manifest, null, 2) + "\n";
 for (const path of ["deployments/v2", "backend/deployments/v2", "frontend/src/deployments/v2"]) {
   const dir = resolve(root, path);
   mkdirSync(dir, { recursive: true });
