@@ -22,12 +22,6 @@ jobs:
         run: |
           node scripts/export-artifacts.mjs
           git diff --exit-code -- backend/src/abi frontend/src/lib/abi contracts/artifacts
-      - name: Slither
-        run: |
-          cd contracts
-          pip install slither==0.3.0 pygame
-          slither . --filter-paths "node_modules|lib|test|script" --json - > /tmp/slither-results.json || true
-          python3 /tmp/check_slither.py
 
   backend:
     runs-on: ubuntu-latest
