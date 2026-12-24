@@ -19,6 +19,7 @@ import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
 import { createHash, randomBytes } from "node:crypto";
+import { keccak256, toBytes } from "viem";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
 import traceabilityAbi from "./abi/TraceabilityAnchor.json" with { type: "json" };
@@ -659,6 +660,34 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     originCountry: z.string().trim().length(2).optional(),
   });
 
+  app.get("/api/deals/:dealId/products", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const id = dealIdSchema.safeParse((req.params as { dealId: string }).dealId);
+    if (!id.success) return reply.code(400).send({ error: "Invalid deal id" });
+    const deal = await getDealRow(id.data);
+    if (!deal) return reply.code(404).send({ error: "Deal not found" });
+    const wallet = user.toLowerCase();
+    if (![deal.exporter, deal.importer, deal.arbiter].includes(wallet)) {
+      return reply.code(403).send({ error: "Only deal participants can view product records" });
+    }
+    const products = await rows<{ id: string; tracking_token: string; name: string; description: string | null; quantity: string; unit: string; origin_country: string | null; created_at: string }>(
+      db,
+      "SELECT id, tracking_token, name, description, quantity, unit, origin_country, created_at FROM products WHERE deal_id = ? ORDER BY created_at ASC",
+      [id.data],
+    );
+    return { products: products.map((product) => ({
+      id: product.id,
+      trackingToken: product.tracking_token,
+      name: product.name,
+      description: product.description,
+      quantity: Number(product.quantity),
+      unit: product.unit,
+      originCountry: product.origin_country,
+      createdAt: Number(product.created_at),
+    })) };
+  });
+
   app.post("/api/deals/:dealId/products", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
     const user = await currentUser(req);
     if (!user) return reply.code(401).send({ error: "Not signed in" });
@@ -734,17 +763,31 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       previousHash: c.previous_hash,
     }));
 
-    const anchor = product.registered === 1
-      ? {
-          registered: true,
-          latestHash: product.latest_hash ?? null,
-          checkpointCount: Number(product.checkpoint_count),
-          matchesOffchain: true,
+    let anchor: { registered: boolean; latestHash?: string | null; checkpointCount?: number; matchesOffchain?: boolean; unavailable?: boolean; txHash?: string | null; error?: string | null; retries?: number } = { registered: false };
+    if (cfg.traceabilityAnchorAddress) {
+      try {
+        const onchain = await client.readContract({
+          address: cfg.traceabilityAnchorAddress,
+          abi: traceabilityAbi as Abi,
+          functionName: "getProduct",
+          args: [keccak256(toBytes(product.id))],
+        }) as { latestHash: Hex; checkpointCount: bigint; exists: boolean };
+        const onchainHead = onchain.latestHash.toLowerCase();
+        const offchainHead = product.latest_hash ? `0x${product.latest_hash.replace(/^0x/, "")}`.toLowerCase() : `0x${"0".repeat(64)}`;
+        const expectedCount = Number(product.checkpoint_count) + 1; // the initial product commitment is checkpoint one
+        anchor = {
+          registered: onchain.exists,
+          latestHash: onchain.exists ? onchain.latestHash : null,
+          checkpointCount: Number(onchain.checkpointCount),
+          matchesOffchain: onchain.exists && Number(onchain.checkpointCount) === expectedCount && onchainHead === offchainHead,
           txHash: product.anchor_tx_hash ?? null,
           error: product.anchor_error ?? null,
           retries: Number(product.anchor_retries),
-        }
-      : { registered: false };
+        };
+      } catch {
+        anchor = { registered: false, unavailable: true };
+      }
+    }
 
     return {
       product: {
