@@ -2,7 +2,7 @@
 
 ## Status
 
-Architecture baseline for the identity and participant-verification work. This document describes the intended design; it does not claim that DID issuance, business verification, or arbiter credentialing is already implemented.
+The backend now implements provider-gated DID issuance, SIWE wallet linking, independent role-review workflows, DID document resolution, and on-chain registry synchronization. Production issuance remains disabled until a trusted proofing provider, permanent DID domain, independent reviewers, and contract deployment are configured. Business verification and arbiter admission still depend on real provider evidence and human governance; passing a wallet check alone is never sufficient.
 
 ## Goals
 
@@ -75,6 +75,12 @@ If a user loses access to a wallet, recovery must be handled through the proofin
 The backend includes an HTTPS server-to-server gateway adapter. Configure `IDENTITY_PROOFING_VERIFY_URL`, `IDENTITY_PROOFING_API_KEY`, `IDENTITY_PROOFING_ISSUER`, `IDENTITY_SUBJECT_HASH_SECRET`, and `DID_WEB_DOMAIN` together; partial configuration prevents startup. The gateway receives the provider proof and authenticated wallet address and must return `verified: true`, the exact configured issuer, a stable opaque `subjectId`, and the same `walletAddress`. Optional role claims must already have been verified by the issuer and include only opaque credential/evidence references.
 
 The gateway must cryptographically bind each proof to the requesting wallet and enforce provider nonce/replay controls. A proof for one wallet cannot be replayed to attach another wallet. Additional wallets must be linked by signing a fresh SIWE message from the new wallet while authenticated with an existing verified wallet. The generic adapter is ready, but a real provider/gateway account and its credentials are still required before identity issuance can be enabled.
+
+### DID Document resolution
+
+A DID such as `did:web:identity.example.com:users:<64-character-subject-hash>` resolves at `https://identity.example.com/users/<64-character-subject-hash>/did.json`. The backend serves this route only when the matching provider-scoped subject exists and remains verified. The returned DID Core document contains only the DID identifier; linked wallets, role claims, provider references, and identity evidence are deliberately excluded from public resolution.
+
+Point the permanent `DID_WEB_DOMAIN` hostname to the existing backend service (or route this path to it through the project's reverse proxy) before enabling issuance. Do not use a preview hostname. The identity page exposes the resolver URL so an owner can verify that their DID document is reachable.
 
 ## Role verification
 
