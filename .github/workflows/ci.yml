@@ -23,6 +23,7 @@ jobs:
         run: |
           node scripts/export-artifacts.mjs
           git diff --exit-code -- backend/src/abi frontend/src/lib/abi contracts/artifacts
+      - run: npm run check:deployments
 
   backend:
     runs-on: ubuntu-latest
