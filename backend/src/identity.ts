@@ -432,14 +432,15 @@ export async function registerProofedIdentity(
 
     let queuedRoles = 0;
     for (const claim of verified.roles ?? []) {
-      const existing = await one<{ id: number; status: RoleStatus }>(
+      const existing = await one<{ id: number; status: RoleStatus; expires_at: number | null }>(
         connection,
-        `SELECT id, status FROM identity_role_credentials
+        `SELECT id, status, expires_at FROM identity_role_credentials
          WHERE identity_id = ? AND role = ?
          ORDER BY id DESC LIMIT 1 FOR UPDATE`,
         [identity.id, claim.role],
       );
-      if (existing && (existing.status === "pending" || existing.status === "approved")) continue;
+      if (existing && (existing.status === "pending" ||
+        (existing.status === "approved" && (existing.expires_at === null || Number(existing.expires_at) > now)))) continue;
       if (existing && (existing.status === "rejected" || existing.status === "suspended" || existing.status === "revoked")) {
         throw new IdentityError(
           `The ${claim.role} credential was previously ${existing.status}; a new provider proof cannot silently reinstate it.`,
