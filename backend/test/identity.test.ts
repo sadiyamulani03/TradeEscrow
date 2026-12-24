@@ -135,11 +135,11 @@ describe("identity registry service", () => {
       },
     };
     const first = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(1), now: 1_800_000_000 });
-    const second = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(2), now: 1_800_000_010 });
-    expect(first.did).toBe(second.did);
+    await expect(registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(2), now: 1_800_000_010 }))
+      .rejects.toMatchObject({ code: "WALLET_LINK_REQUIRED" });
+    await linkVerifiedWallet(db, wallet(1), wallet(2), 1_800_000_010);
     expect(first.did).toMatch(/^did:web:identity\.example\.org:users:[a-f0-9]{64}$/);
     expect(first.did).not.toContain("provider-stable-subject-123");
-    expect(second.queuedRoles).toBe(0);
     const result = await getIdentityForWallet(db, wallet(2));
     expect(result?.wallets.map((w) => w.address).sort()).toEqual([wallet(1), wallet(2)].sort());
     expect(result?.roles).toMatchObject([{ role: "importer", status: "pending" }]);
