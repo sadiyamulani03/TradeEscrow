@@ -28,7 +28,6 @@ services:
       - { key: V2_START_BLOCK, sync: false }
       - { key: IDENTITY_ARBITER_REGISTRY_ADDRESS, sync: false }
       - { key: TRACEABILITY_ANCHOR_ADDRESS, sync: false }
-      - { key: EMAIL_PROVIDER, value: "none" }
       - { key: RESEND_API_KEY, sync: false }
       - { key: RESEND_FROM_EMAIL, sync: false }
       - { key: MSG91_AUTH_KEY, sync: false }
