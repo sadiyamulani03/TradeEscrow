@@ -125,17 +125,18 @@ describe("identity registry service", () => {
       didWebDomain: "identity.example.org",
       provider: {
         issuer: "https://proofing.example.org",
-        async verifyProof(proof) {
-          if (proof !== "valid-provider-proof") throw new Error("invalid proof");
+        async verifyProof(proof, walletAddress) {
+          if (!["valid-provider-proof", "valid-provider-proof-for-wallet-2"].includes(proof)) throw new Error("invalid proof");
           return {
             subjectId: "provider-stable-subject-123",
+            walletAddress,
             roles: [{ role: "importer", credentialRef: "cred-123", evidenceRef: "vault/object-456" }],
           };
         },
       },
     };
     const first = await registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(1), now: 1_800_000_000 });
-    await expect(registerProofedIdentity(db, config, { proof: "valid-provider-proof", wallet: wallet(2), now: 1_800_000_010 }))
+    await expect(registerProofedIdentity(db, config, { proof: "valid-provider-proof-for-wallet-2", wallet: wallet(2), now: 1_800_000_010 }))
       .rejects.toMatchObject({ code: "WALLET_LINK_REQUIRED" });
     await linkVerifiedWallet(db, wallet(1), wallet(2), 1_800_000_010);
     expect(first.did).toMatch(/^did:web:identity\.example\.org:users:[a-f0-9]{64}$/);
@@ -152,7 +153,7 @@ describe("identity registry service", () => {
       didWebDomain: "identity.example.org",
       provider: {
         issuer: "https://other-proofing.example.org",
-        async verifyProof() { return { subjectId: "different-person" }; },
+        async verifyProof(_proof, walletAddress) { return { subjectId: "different-person", walletAddress }; },
       },
     };
     await expect(registerProofedIdentity(db, config, { proof: "valid", wallet: wallet(1) }))
