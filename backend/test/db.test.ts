@@ -150,15 +150,16 @@ describe("event application", () => {
 
   it("rebuildDeals re-derives a deal identically from stored events", async () => {
     await exec(db, "DELETE FROM events");
+    const sourceAddress = A(98);
     const events = [
-      OPEN("100000"), ev("DealFunded", 2, { amount: "100000" }),
+      { ...OPEN("100000"), sourceAddress }, ev("DealFunded", 2, { amount: "100000" }),
       ev("DealShipped", 3, { evidenceHash: `0x${"cd".repeat(32)}`, shippedAt: "1700000003" }),
       ev("DealReleased", 4, { toExporter: "99000", fee: "1000" }),
     ];
-    for (const e of events) await exec(db, "INSERT INTO events (block_number, log_index, tx_hash, block_hash, block_time, deal_id, name, args) VALUES (?,?,?,?,?,?,?,?)", [e.blockNumber, e.logIndex, e.txHash, e.blockHash, e.blockTime, e.dealId, e.name, JSON.stringify(e.args)]);
+    for (const e of events) await exec(db, "INSERT INTO events (block_number, log_index, tx_hash, block_hash, block_time, deal_id, name, args, contract_address) VALUES (?,?,?,?,?,?,?,?,?)", [e.blockNumber, e.logIndex, e.txHash, e.blockHash, e.blockTime, e.dealId, e.name, JSON.stringify(e.args), e.sourceAddress ?? null]);
     await rebuildDeals(db, [ID]);
     const d = serializeDeal((await one<DealRow>(db, "SELECT * FROM deals WHERE id = ?", [ID]))!);
-    expect(d).toMatchObject({ status: "Released", amount: "100000" });
+    expect(d).toMatchObject({ status: "Released", amount: "100000", contractAddress: sourceAddress });
     expect(d.settlement).toEqual({ toExporter: "99000", fee: "1000" });
   });
 
