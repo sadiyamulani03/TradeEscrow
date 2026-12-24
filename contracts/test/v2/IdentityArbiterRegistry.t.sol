@@ -93,4 +93,17 @@ contract IdentityArbiterRegistryTest is Test {
         vm.warp(block.timestamp + 2);
         assertFalse(registry.hasApprovedRole(arbiter, arbiterRole));
     }
+    function test_reviewerCannotReviewTheirOwnLinkedIdentity() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(reviewer, keccak256("reviewer-did"));
+        vm.prank(reviewer);
+        registry.requestWalletLink(linkedWallet);
+        vm.prank(linkedWallet);
+        registry.acceptWalletLink();
+
+        vm.prank(reviewer);
+        vm.expectRevert(IdentityArbiterRegistry.Unauthorized.selector);
+        registry.reviewRole(linkedWallet, keccak256("exporter"), true, keccak256("self"), uint40(block.timestamp + 30 days));
+    }
+
 }
