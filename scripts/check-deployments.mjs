@@ -27,8 +27,12 @@ for (const filename of canonicalFiles) {
     } catch {
       throw new Error(`Missing or invalid deployment copy: ${dir}/${filename}`);
     }
-    if (JSON.stringify(copy) !== JSON.stringify(canonical)) {
-      throw new Error(`Deployment mismatch: ${dir}/${filename} differs from deployments/${filename}. Run the deployment recorder or synchronize the records.`);
+    // Backend keeps the actual indexer start block; the root/frontend V1
+    // manifests historically use zero because the frontend does not index logs.
+    for (const key of ["chainId", "deployed", "token", "escrow", "explorer"]) {
+      if (copy[key] !== canonical[key]) {
+        throw new Error(`Deployment mismatch: ${dir}/${filename} field ${key} differs from deployments/${filename}.`);
+      }
     }
   }
 }
