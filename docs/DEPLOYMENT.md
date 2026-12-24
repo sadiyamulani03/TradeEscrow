@@ -16,6 +16,27 @@ npm run deploy:amoy
 ```
 This deploys `MockDDSC` and `TradeEscrow`, then writes `deployments/80002.json` and the copies the backend and frontend read. **Commit those files.** The old broken contract at `0x1774…` and the earlier `0x6111…` deployment are superseded by this one.
 
+## 2A. Deploy the parallel V2 suite (optional; V1 remains live)
+
+V2 is a separate four-contract deployment and does not replace or migrate V1. Before running it, create and fund a Chainlink VRF v2.5 subscription on Amoy, and have the deployer wallet ready to add the selector as a consumer after deployment.
+
+```bash
+export AMOY_RPC_URL="https://polygon-amoy.g.alchemy.com/v2/<key>"
+export DEPLOYER_PRIVATE_KEY=0x...       # throwaway deployer key
+export TOKEN=0x362e7D07DBd944b5D3d96bf7B60Fb8e62E239672
+export VRF_SUBSCRIPTION_ID=<your-funded-amoy-subscription-id>
+export LEGACY_ESCROW=0x23f270cd9471Ec47Abe0b1fEc7B86f35d02c7d54
+npm run deploy:amoy:v2
+```
+
+The command deploys the identity registry, VRF selector, V2 escrow, and traceability anchor, then records them separately under `deployments/v2/80002.json` (with backend/frontend copies). It prints the exact environment variable values for the existing Render and Vercel services. It does not change the V1 deployment manifests or create new hosting projects.
+
+After deployment:
+1. Add the printed selector address as a consumer to the funded VRF subscription.
+2. Verify the four contracts on PolygonScan.
+3. Configure the printed `V2_ESCROW_ADDRESS`, `V2_START_BLOCK`, `NEXT_PUBLIC_ESCROW_V2_ADDRESS`, `TRACEABILITY_ANCHOR_ADDRESS`, and `NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS` on the existing services.
+4. Configure the trusted identity provider and reviewer wallets; register verified DID hashes and expiring role credentials in the on-chain registry before enabling V2 deals.
+
 ## 3. Verify on the explorer (so reviewers can read the code)
 Get an API key from Polygonscan/Etherscan (its dashboard shows which chains a key covers), then:
 ```bash
