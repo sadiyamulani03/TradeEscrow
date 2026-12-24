@@ -148,6 +148,11 @@ contract IdentityArbiterRegistryTest is Test {
 
         assertFalse(registry.isEligible(arbiter, exporterPrimary, importerWallet, new bytes32[](0)));
         assertFalse(registry.isEligible(arbiter, exporterSecondary, importerWallet, new bytes32[](0)));
+
+        // A reviewer can clear the DID-wide conflict through any linked wallet.
+        vm.prank(reviewer);
+        registry.setConflict(arbiter, exporterSecondary, false);
+        assertTrue(registry.isEligible(arbiter, exporterSecondary, importerWallet, new bytes32[](0)));
     }
 
     function test_expiredRoleCannotBeUsed() public {
