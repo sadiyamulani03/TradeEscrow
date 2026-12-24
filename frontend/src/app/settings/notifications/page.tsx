@@ -46,7 +46,7 @@ export default function NotificationSettingsPage() {
 
   if (!isConnected || !address) return <div className="mx-auto max-w-xl py-16 text-center"><h1 className="display text-3xl">Notification settings</h1><p className="mt-3 text-steel">Connect your wallet to manage verified notification channels.</p></div>;
   return <div className="mx-auto max-w-3xl space-y-7 fade-up">
-    <header><p className="eyebrow">Account preferences</p><h1 className="display mt-2 text-4xl">Notification settings</h1><p className="mt-3 max-w-2xl text-steel">Add an email address, phone number, or push subscription, verify that you control it, and choose where TradeEscrow can send deal updates. Consent is required before delivery.</p></header>
+    <header><p className="eyebrow">Account preferences</p><h1 className="display mt-2 text-4xl">Notification settings</h1><p className="mt-3 max-w-2xl text-steel">Add an email address or phone number, verify that you control it with a one-time code, and choose where TradeEscrow can send deal updates. Browser push will be enabled after its provider integration is configured. Consent is required before delivery.</p></header>
     <section className="card glass space-y-4 p-5">
       <h2 className="heading text-xl">Add a notification channel</h2>
       <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
