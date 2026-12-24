@@ -100,20 +100,20 @@ export class HttpIdentityProofingProvider implements IdentityProofingProvider {
       if (!claim || typeof claim !== "object" || !["importer", "exporter", "arbiter"].includes(String(claim.role))) {
         throw new Error("Identity proofing provider returned an unsupported role claim");
       }
-      if (claim.credentialRef !== undefined && typeof claim.credentialRef !== "string") {
-        throw new Error("Identity proofing provider returned an invalid credential reference");
+      if (typeof claim.credentialRef !== "string" || claim.credentialRef.length < 1 || claim.credentialRef.length > 255) {
+        throw new Error("Identity proofing provider must return a valid opaque credential reference for every role");
       }
-      if (claim.evidenceRef !== undefined && typeof claim.evidenceRef !== "string") {
-        throw new Error("Identity proofing provider returned an invalid evidence reference");
+      if (typeof claim.evidenceRef !== "string" || claim.evidenceRef.length < 1 || claim.evidenceRef.length > 255) {
+        throw new Error("Identity proofing provider must return a private evidence-vault reference for every role");
       }
-      if (claim.expiresAt !== undefined && typeof claim.expiresAt !== "number") {
-        throw new Error("Identity proofing provider returned an invalid role expiry");
+      if (typeof claim.expiresAt !== "number" || !Number.isSafeInteger(claim.expiresAt) || claim.expiresAt <= Math.floor(Date.now() / 1000)) {
+        throw new Error("Identity proofing provider must return a future expiry for every role credential");
       }
       return {
         role: claim.role as IdentityRole,
-        ...(claim.credentialRef !== undefined ? { credentialRef: claim.credentialRef as string } : {}),
-        ...(claim.evidenceRef !== undefined ? { evidenceRef: claim.evidenceRef as string } : {}),
-        ...(claim.expiresAt !== undefined ? { expiresAt: claim.expiresAt as number } : {}),
+        credentialRef: claim.credentialRef,
+        evidenceRef: claim.evidenceRef,
+        expiresAt: claim.expiresAt,
       };
     });
     return { subjectId: data.subjectId, walletAddress: data.walletAddress, ...(roles ? { roles } : {}) };
