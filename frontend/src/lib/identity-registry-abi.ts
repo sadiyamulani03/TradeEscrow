@@ -1,6 +1,34 @@
 export const identityArbiterRegistryAbi = [
   {
     type: "function",
+    name: "walletDid",
+    stateMutability: "view",
+    inputs: [{ name: "wallet", type: "address" }],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+  {
+    type: "function",
+    name: "pendingWalletDid",
+    stateMutability: "view",
+    inputs: [{ name: "wallet", type: "address" }],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+  {
+    type: "function",
+    name: "requestWalletLink",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "wallet", type: "address" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "acceptWalletLink",
+    stateMutability: "nonpayable",
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: "function",
     name: "didController",
     stateMutability: "view",
     inputs: [{ name: "didHash", type: "bytes32" }],
