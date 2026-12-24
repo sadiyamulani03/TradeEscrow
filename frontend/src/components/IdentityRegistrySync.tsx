@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { keccak256, toBytes, zeroAddress } from "viem";
+import { isAddress, keccak256, toBytes, zeroAddress } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 import { api, ApiError } from "@/lib/api";
 import { CHAIN_ID, IDENTITY_ARBITER_REGISTRY } from "@/lib/chain";
@@ -27,12 +28,62 @@ export function IdentityRegistrySync() {
   const { writeContractAsync, isPending } = useWriteContract();
   const queryClient = useQueryClient();
   const registry = IDENTITY_ARBITER_REGISTRY;
+  const [targetWallet, setTargetWallet] = useState("");
 
   const queue = useQuery({
     queryKey: ["identity-registry-approved", address],
     enabled: !!address && !!registry,
     retry: false,
     queryFn: () => api<{ entries: RegistryEntry[] }>("/api/identity/registry/approved"),
+  });
+
+  const walletLink = useQuery({
+    queryKey: ["identity-registry-wallet-link", address, registry],
+    enabled: !!address && !!registry && !!publicClient,
+    retry: false,
+    queryFn: async () => {
+      const [didHash, pendingDidHash] = await Promise.all([
+        publicClient!.readContract({ address: registry!, abi: identityArbiterRegistryAbi, functionName: "walletDid", args: [address!] }),
+        publicClient!.readContract({ address: registry!, abi: identityArbiterRegistryAbi, functionName: "pendingWalletDid", args: [address!] }),
+      ]);
+      return { didHash, pendingDidHash };
+    },
+  });
+
+  const requestWalletLink = useMutation({
+    mutationFn: async () => {
+      if (!registry || !publicClient || !address || chainId !== CHAIN_ID || !isAddress(targetWallet)) {
+        throw new Error("Enter a valid destination wallet and connect the registered wallet on the configured chain.");
+      }
+      const hash = await writeContractAsync({
+        address: registry,
+        abi: identityArbiterRegistryAbi,
+        functionName: "requestWalletLink",
+        args: [targetWallet as `0x${string}`],
+      });
+      await publicClient.waitForTransactionReceipt({ hash });
+    },
+    onSuccess: async () => {
+      setTargetWallet("");
+      await queryClient.invalidateQueries({ queryKey: ["identity-registry-wallet-link"] });
+    },
+  });
+
+  const acceptWalletLink = useMutation({
+    mutationFn: async () => {
+      if (!registry || !publicClient || !address || chainId !== CHAIN_ID) {
+        throw new Error("Connect the destination wallet on the configured chain.");
+      }
+      const hash = await writeContractAsync({
+        address: registry,
+        abi: identityArbiterRegistryAbi,
+        functionName: "acceptWalletLink",
+      });
+      await publicClient.waitForTransactionReceipt({ hash });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["identity-registry-wallet-link"] });
+    },
   });
 
   const states = useQuery({
@@ -158,6 +209,30 @@ export function IdentityRegistrySync() {
         >{isPending || sync.isPending ? "Confirm transaction in wallet…" : entry.state === "register" ? "Register DID and role on-chain" : "Synchronize approved role on-chain"}</button>}
       </li>)}</ul>}
     {chainId !== undefined && chainId !== CHAIN_ID && <p className="text-xs text-port">Switch your wallet to chain {CHAIN_ID} before synchronizing registry records.</p>}
+    <div className="space-y-3 rounded-card border border-line p-4">
+      <div>
+        <h3 className="font-semibold">Link a wallet on-chain</h3>
+        <p className="mt-1 text-xs text-steel">The registered wallet requests the link. The destination wallet must connect separately and accept it; both steps are signed by the wallet owner.</p>
+      </div>
+      {walletLink.isLoading ? <p className="text-xs text-steel">Checking wallet registry status…</p>
+        : walletLink.isError ? <p role="alert" className="text-xs text-port">{walletLink.error.message}</p>
+        : walletLink.data?.pendingDidHash !== `0x${"0".repeat(64)}` ? <>
+          <p className="break-all text-xs text-steel">Pending DID hash: {walletLink.data?.pendingDidHash}</p>
+          <button className="btn btn-primary" disabled={isPending || acceptWalletLink.isPending || chainId !== CHAIN_ID} onClick={() => acceptWalletLink.mutate()}>
+            {acceptWalletLink.isPending ? "Confirm acceptance in wallet…" : "Accept wallet link"}
+          </button>
+        </> : walletLink.data?.didHash !== `0x${"0".repeat(64)}` ? <>
+          <p className="break-all text-xs text-steel">This wallet is registered to DID hash {walletLink.data?.didHash}.</p>
+          <label className="block text-sm">Destination wallet address
+            <input className="field mt-1" value={targetWallet} onChange={(event) => setTargetWallet(event.target.value)} placeholder="0x…" />
+          </label>
+          <button className="btn btn-ghost" disabled={!isAddress(targetWallet) || isPending || requestWalletLink.isPending || chainId !== CHAIN_ID} onClick={() => requestWalletLink.mutate()}>
+            {requestWalletLink.isPending ? "Confirm request in wallet…" : "Request wallet link"}
+          </button>
+        </> : <p className="text-xs text-steel">This wallet has no registered DID. A wallet already registered to a DID must request a link before this wallet can accept it.</p>}
+      {requestWalletLink.isError && <p role="alert" className="text-xs text-port">{requestWalletLink.error.message}</p>}
+      {acceptWalletLink.isError && <p role="alert" className="text-xs text-port">{acceptWalletLink.error.message}</p>}
+    </div>
     {sync.isError && <p role="alert" className="text-sm text-port">{sync.error.message}</p>}
     {sync.isSuccess && <p role="status" className="text-sm text-steel">Registry transaction confirmed. The on-chain state has been refreshed.</p>}
   </section>;
