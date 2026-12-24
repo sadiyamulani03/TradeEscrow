@@ -61,7 +61,7 @@ export default function NewDealPage() {
     if (selection.data?.kind === "failed") { setRequest(null); setSelectionFailed(true); }
   }, [selection.data, router]);
   if (!mounted) return null;
-  if (!ESCROW_V2 || !IDENTITY_ARBITER_REGISTRY || !TRACEABILITY_ANCHOR) return <main className="mx-auto max-w-2xl py-16"><h1 className="display text-3xl">TradeEscrow is not fully configured</h1><p className="mt-3 text-steel">Deal creation stays disabled until the escrow, identity/arbiter registry and traceability anchor are configured in the existing deployment.</p></main>;
+  if (!ESCROW_V2 || !TOKEN || !IDENTITY_ARBITER_REGISTRY || !TRACEABILITY_ANCHOR) return <main className="mx-auto max-w-2xl py-16"><h1 className="display text-3xl">TradeEscrow is not fully configured</h1><p className="mt-3 text-steel">Deal creation stays disabled until the escrow, payment token, identity/arbiter registry and traceability anchor are configured in the existing deployment.</p></main>;
 
   async function submit() {
     if (!address || !amount || errors.length || !client || !ESCROW_V2) return;
