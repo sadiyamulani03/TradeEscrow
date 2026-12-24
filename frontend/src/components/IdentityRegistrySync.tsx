@@ -82,7 +82,14 @@ export function IdentityRegistrySync() {
       if (!registry || !publicClient || !address || chainId !== CHAIN_ID) {
         throw new Error("Connect the authorized reviewer wallet to the configured chain.");
       }
-      let controller = entry.controller;
+      // Re-read immediately before writing: multiple roles for one DID can be queued
+      // at once, and another reviewer action may have registered the DID since render.
+      let controller = await publicClient.readContract({
+        address: registry,
+        abi: identityArbiterRegistryAbi,
+        functionName: "didController",
+        args: [entry.didHash],
+      });
       if (controller === zeroAddress) {
         const registerHash = await writeContractAsync({
           address: registry,
@@ -94,6 +101,15 @@ export function IdentityRegistrySync() {
         controller = entry.wallet;
       }
       const roleHash = keccak256(toBytes(entry.role));
+      const currentCredential = await publicClient.readContract({
+        address: registry,
+        abi: identityArbiterRegistryAbi,
+        functionName: "roleCredentials",
+        args: [entry.didHash, roleHash],
+      }) as readonly [number, `0x${string}`, bigint];
+      if (Number(currentCredential[0]) === 2
+        && currentCredential[1].toLowerCase() === entry.proofHash.toLowerCase()
+        && currentCredential[2] === BigInt(entry.expiresAt)) return null;
       const roleHashTx = await writeContractAsync({
         address: registry,
         abi: identityArbiterRegistryAbi,
