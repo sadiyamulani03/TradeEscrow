@@ -26,7 +26,7 @@ jobs:
         run: |
           cd contracts
           pip install slither
-          slither . --filter-paths "node_modules|lib|test|script" --json - > /tmp/slither-results.json || true
+          python3 -m slither . --filter-paths "node_modules|lib|test|script" --json - > /tmp/slither-results.json || true
           python3 /tmp/check_slither.py
 
   backend:
