@@ -94,12 +94,12 @@ export default function IdentityPage() {
   }
 
   const review = useMutation({
-    mutationFn: ({ id, decision }: { id: number; decision: "approved" | "rejected" }) => api("/api/identity/roles/" + id + "/review", {
+    mutationFn: ({ id, decision, providerExpiresAt }: { id: number; decision: "approved" | "rejected"; providerExpiresAt: number | null }) => api("/api/identity/roles/" + id + "/review", {
       method: "POST",
       body: JSON.stringify({
         decision,
         reason: reviewReason[id] ?? "",
-        ...(decision === "approved" ? { expiresAt: Math.min(Math.floor(Date.now() / 1000) + 365 * 86400, item.expiresAt ?? Number.MAX_SAFE_INTEGER) } : {}),
+        ...(decision === "approved" ? { expiresAt: Math.min(Math.floor(Date.now() / 1000) + 365 * 86400, providerExpiresAt ?? Number.MAX_SAFE_INTEGER) } : {}),
       }),
     }),
     onSuccess: async () => {
@@ -165,7 +165,7 @@ export default function IdentityPage() {
           <div className="flex flex-wrap justify-between gap-2"><p className="font-semibold capitalize">{item.role} credential · #{item.credentialId}</p><p className="text-xs text-steel">{date(item.createdAt)}</p></div>
           <p className="hash mt-2 break-all text-xs">{item.did}</p><p className="mt-1 text-xs text-steel">Issuer: {item.issuer}</p>
           <label className="mt-3 block text-sm">Review reason<textarea className="field mt-1 min-h-20" value={reviewReason[item.credentialId] ?? ""} onChange={(event) => setReviewReason((prev) => ({ ...prev, [item.credentialId]: event.target.value }))} /></label>
-          <div className="mt-3 flex gap-2"><button className="btn btn-primary" disabled={(reviewReason[item.credentialId] ?? "").trim().length < 8 || review.isPending} onClick={() => review.mutate({ id: item.credentialId, decision: "approved" })}>Approve (1 year)</button><button className="btn btn-ghost" disabled={(reviewReason[item.credentialId] ?? "").trim().length < 8 || review.isPending} onClick={() => review.mutate({ id: item.credentialId, decision: "rejected" })}>Reject</button></div>
+          <div className="mt-3 flex gap-2"><button className="btn btn-primary" disabled={(reviewReason[item.credentialId] ?? "").trim().length < 8 || review.isPending} onClick={() => review.mutate({ id: item.credentialId, decision: "approved", providerExpiresAt: item.expiresAt })}>Approve (1 year)</button><button className="btn btn-ghost" disabled={(reviewReason[item.credentialId] ?? "").trim().length < 8 || review.isPending} onClick={() => review.mutate({ id: item.credentialId, decision: "rejected", providerExpiresAt: item.expiresAt })}>Reject</button></div>
         </li>)}</ul> : <p className="text-sm text-steel">No pending role reviews.</p>}
     </section>
     <IdentityRegistrySync />
