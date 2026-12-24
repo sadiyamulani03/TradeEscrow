@@ -8,8 +8,9 @@ import {ArbiterSelectionVRF} from "../src/v2/ArbiterSelectionVRF.sol";
 import {TradeEscrowV2} from "../src/v2/TradeEscrowV2.sol";
 import {TraceabilityAnchor} from "../src/v2/TraceabilityAnchor.sol";
 
-/// Deploys a parallel V2 suite; it does not alter or migrate existing V1 escrow deals.
-/// Requires a funded Chainlink VRF v2.5 subscription and the consumer added to that subscription.
+/// Adds the identity, neutral-selection, escrow and traceability contracts to the existing TradeEscrow application.
+/// Existing deals remain on the immutable legacy escrow. Requires a funded Chainlink VRF v2.5 subscription
+/// and the deployed selector to be added as a consumer before new deals can be requested.
 contract DeployV2 is Script {
     function run() external {
         uint256 pk = vm.envUint("DEPLOYER_PRIVATE_KEY");
