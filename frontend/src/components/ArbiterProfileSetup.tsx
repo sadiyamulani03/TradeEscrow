@@ -100,7 +100,7 @@ export function ArbiterProfileSetup() {
         </label>
         <label className="block text-sm">Expertise (up to 8, comma-separated)
           <input className="field mt-1" value={skills} onChange={(event) => setSkills(event.target.value)} placeholder="electronics, textiles, customs" />
-          <span className="mt-1 block text-xs text-steel">Use the same lowercase skill names that exporters/importers select when opening a V2 deal.</span>
+          <span className="mt-1 block text-xs text-steel">Use the same lowercase skill names that exporters/importers select when requesting a TradeEscrow deal.</span>
         </label>
         <button className="btn btn-primary" disabled={isPending || save.isPending || chainId !== CHAIN_ID} onClick={() => save.mutate()}>
           {isPending || save.isPending ? "Confirm profile transaction…" : "Save on-chain arbiter profile"}
