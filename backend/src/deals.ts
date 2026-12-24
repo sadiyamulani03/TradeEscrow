@@ -114,6 +114,7 @@ export async function rebuildDeals(q: Q, dealIds: string[]): Promise<void> {
         blockNumber: Number(r.block_number), logIndex: Number(r.log_index), txHash: String(r.tx_hash),
         blockHash: String(r.block_hash), blockTime: Number(r.block_time), dealId: String(r.deal_id),
         name: String(r.name), args: parseJson<Record<string, string>>(r.args),
+        sourceAddress: r.contract_address ? String(r.contract_address) : null,
       });
     }
   }
