@@ -93,6 +93,27 @@ describe("config", () => {
     const configured = loadConfig({ ...production, START_BLOCK: "55342850" } as never);
     expect(configured.deployment.startBlock).toBe(55342850);
   });
+  it("requires the identity registry and traceability anchor for production V2", () => {
+    const productionV2 = {
+      ...base,
+      NODE_ENV: "production",
+      CHAIN_ID: "80002",
+      V2_ESCROW_ADDRESS: `0x${"4".repeat(40)}`,
+      V2_START_BLOCK: "123456",
+    };
+    expect(() => loadConfig(productionV2 as never)).toThrow(/IDENTITY_ARBITER_REGISTRY_ADDRESS/);
+    const withRegistry = {
+      ...productionV2,
+      IDENTITY_ARBITER_REGISTRY_ADDRESS: `0x${"5".repeat(40)}`,
+    };
+    expect(() => loadConfig(withRegistry as never)).toThrow(/TRACEABILITY_ANCHOR_ADDRESS/);
+    const configured = loadConfig({
+      ...withRegistry,
+      TRACEABILITY_ANCHOR_ADDRESS: `0x${"6".repeat(40)}`,
+    } as never);
+    expect(configured.identityArbiterRegistryAddress).toBe(`0x${"5".repeat(40)}`);
+    expect(configured.traceabilityAnchorAddress).toBe(`0x${"6".repeat(40)}`);
+  });
   it("requires complete trusted identity proofing configuration", () => {
     expect(() => loadConfig({ ...base, IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify" } as never))
       .toThrow(/Identity proofing requires/);
