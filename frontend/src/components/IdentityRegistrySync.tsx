@@ -186,7 +186,7 @@ export function IdentityRegistrySync() {
   if (!registry) {
     return <section className="card glass space-y-2 p-5">
       <h2 className="heading text-xl">On-chain identity registry sync</h2>
-      <p className="text-sm text-steel">The V2 identity registry address is not configured in the frontend. Registry synchronization is unavailable until V2 is deployed.</p>
+      <p className="text-sm text-steel">The identity registry address is not configured for this deployment. Registry synchronization is unavailable until the registry is deployed.</p>
     </section>;
   }
 
@@ -194,7 +194,7 @@ export function IdentityRegistrySync() {
   return <section className="card glass space-y-4 p-5">
     <div>
       <h2 className="heading text-xl">On-chain identity registry sync</h2>
-      <p className="mt-1 text-sm text-steel">Authorized reviewers can publish approved DID and role commitments to the deployed V2 registry. The wallet prompts and on-chain transaction are the final authorization; the API never signs or submits transactions for you.</p>
+      <p className="mt-1 text-sm text-steel">Authorized reviewers can publish approved DID and role commitments to the deployed identity registry. The wallet prompts and on-chain transaction are the final authorization; the API never signs or submits transactions for you.</p>
       <p className="mt-2 break-all text-xs text-steel">Registry: {registry}</p>
     </div>
     {denied ? <p className="text-sm text-steel">This wallet is not on the backend reviewer allowlist.</p>
