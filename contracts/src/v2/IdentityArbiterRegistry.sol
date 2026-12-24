@@ -204,6 +204,23 @@ contract IdentityArbiterRegistry {
 
     function setExpertise(bytes32 skill, bool enabled) external {
         if (!_hasApprovedRole(msg.sender, keccak256("arbiter")) || skill == bytes32(0)) revert Unauthorized();
+        bytes32[] storage skills = _arbiterSkills[msg.sender];
+        bool found;
+        uint256 foundIndex;
+        for (uint256 i = 0; i < skills.length; ++i) {
+            if (skills[i] == skill) {
+                found = true;
+                foundIndex = i;
+                break;
+            }
+        }
+        if (enabled && !found) {
+            if (skills.length >= 8) revert InvalidInput();
+            skills.push(skill);
+        } else if (!enabled && found) {
+            skills[foundIndex] = skills[skills.length - 1];
+            skills.pop();
+        }
         expertise[msg.sender][skill] = enabled;
     }
 
