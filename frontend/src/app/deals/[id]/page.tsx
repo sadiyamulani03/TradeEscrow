@@ -13,6 +13,7 @@ import { Stamp } from "@/components/Stamp";
 import { Countdown } from "@/components/Countdown";
 import { DealActions } from "@/components/DealActions";
 import { Notes, Party, ShareLink, Timeline } from "@/components/DealParts";
+import { ProductTraceability } from "@/components/ProductTraceability";
 import { useEffect, useRef } from "react";
 import confetti from "canvas-confetti";
 
@@ -99,6 +100,12 @@ export default function DealPage() {
             <section aria-labelledby="hist-h">
               <h2 id="hist-h" className="heading text-lg">History</h2>
               <div className="mt-4"><Timeline id={deal.id} tok={tok} /></div>
+            </section>
+
+            <section aria-labelledby="trace-h">
+              <h2 id="trace-h" className="heading text-lg">Product traceability</h2>
+              <p className="mt-1 text-sm text-steel">Register product batches, record shipment checkpoints and share a public tracking link with a QR code.</p>
+              <div className="mt-4"><ProductTraceability deal={deal} /></div>
             </section>
           </div>
 
