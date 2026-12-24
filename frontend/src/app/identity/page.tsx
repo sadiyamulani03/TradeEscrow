@@ -9,6 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { IdentityRegistrySync } from "@/components/IdentityRegistrySync";
 import { ArbiterProfileSetup } from "@/components/ArbiterProfileSetup";
 import { ArbiterConflictManager } from "@/components/ArbiterConflictManager";
+import { IdentityReviewerAdmin } from "@/components/IdentityReviewerAdmin";
 
 type Role = "importer" | "exporter" | "arbiter";
 type Identity = {
@@ -171,6 +172,7 @@ export default function IdentityPage() {
     <IdentityRegistrySync />
     <ArbiterProfileSetup />
     <ArbiterConflictManager />
+    <IdentityReviewerAdmin />
     {notice && <p role="status" className="rounded-card border border-line p-3 text-sm">{notice}</p>}
     <section className="card glass p-4">
       <h2 className="heading text-lg">V2 on-chain registry</h2>
