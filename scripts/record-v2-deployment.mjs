@@ -19,11 +19,11 @@ for (const name of required) {
   }
 }
 const receipt = (hash) => run.receipts.find((item) => item.transactionHash.toLowerCase() === hash.toLowerCase());
-const blocks = creates.map((tx) => {
-  const item = receipt(tx.hash);
-  if (!item?.blockNumber) throw new Error(`Missing receipt for deployment transaction ${tx.hash}`);
-  return Number(BigInt(item.blockNumber));
-});
+const deploymentBlocks = Object.fromEntries(required.map((name) => {
+  const item = receipt(byName[name].hash);
+  if (!item?.blockNumber) throw new Error(`Missing receipt for deployment transaction ${byName[name].hash}`);
+  return [name, Number(BigInt(item.blockNumber))];
+}));
 const explorers = { 80002: "https://amoy.polygonscan.com", 31337: "" };
 const manifest = {
   chainId: Number(chainId),
@@ -32,7 +32,7 @@ const manifest = {
   selector: byName.ArbiterSelectionVRF.contractAddress,
   escrow: byName.TradeEscrowV2.contractAddress,
   traceabilityAnchor: byName.TraceabilityAnchor.contractAddress,
-  startBlock: Math.min(...blocks),
+  // The backend V2 indexer must start at the V2 escrow deployment, not the earlier registry deployment.\n  startBlock: deploymentBlocks.TradeEscrowV2,\n  deploymentBlocks,
   deployer: byName.IdentityArbiterRegistry.transaction.from,
   txHashes: Object.fromEntries(required.map((name) => [
     ({ IdentityArbiterRegistry: "registry", ArbiterSelectionVRF: "selector", TradeEscrowV2: "escrow", TraceabilityAnchor: "traceabilityAnchor" })[name],
