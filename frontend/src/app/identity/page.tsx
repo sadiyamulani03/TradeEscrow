@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useAccount } from "wagmi";
+import { useAccount, useSignMessage } from "wagmi";
+import { createSiweMessage } from "viem/siwe";
+import { CHAIN_ID } from "@/lib/chain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 
@@ -20,8 +22,10 @@ const date = (seconds: number | null) => seconds ? new Date(seconds * 1000).toLo
 
 export default function IdentityPage() {
   const { address, isConnected } = useAccount();
+  const { signMessageAsync } = useSignMessage();
   const client = useQueryClient();
   const [proof, setProof] = useState("");
+  const [linkingWallet, setLinkingWallet] = useState(false);
   const [reviewReason, setReviewReason] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState("");
 
@@ -50,6 +54,36 @@ export default function IdentityPage() {
     },
     onError: (error: Error) => setNotice(error.message),
   });
+
+  async function linkCurrentWallet() {
+    if (!address || !identity.data) return;
+    setLinkingWallet(true);
+    setNotice("");
+    try {
+      const { nonce } = await api<{ nonce: string }>("/api/auth/nonce", { method: "POST" });
+      const message = createSiweMessage({
+        address,
+        chainId: CHAIN_ID,
+        domain: window.location.host,
+        nonce,
+        uri: window.location.origin,
+        version: "1",
+        statement: "Link this wallet to my existing verified TradeEscrow identity. This does not move funds.",
+        issuedAt: new Date(),
+      });
+      const signature = await signMessageAsync({ message });
+      await api("/api/identity/wallets", {
+        method: "POST",
+        body: JSON.stringify({ message, signature }),
+      });
+      setNotice("Wallet linked to your existing verified identity.");
+      await client.invalidateQueries({ queryKey: ["identity"] });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Wallet linking failed.");
+    } finally {
+      setLinkingWallet(false);
+    }
+  }
 
   const review = useMutation({
     mutationFn: ({ id, decision }: { id: number; decision: "approved" | "rejected" }) => api("/api/identity/roles/" + id + "/review", {
@@ -95,6 +129,11 @@ export default function IdentityPage() {
           <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Verified</p><p className="mt-1 font-medium">{date(identity.data.verifiedAt)}</p></div>
         </div>
         <div><h3 className="font-semibold">Linked wallets</h3><ul className="mt-2 space-y-2">{identity.data.wallets.map((wallet) => <li key={wallet.address} className="rounded-card bg-sheet p-3"><p className="hash break-all text-sm">{wallet.address}</p><p className="mt-1 text-xs text-steel">Linked {date(wallet.linkedAt)}</p></li>)}</ul></div>
+        <div className="rounded-card border border-line p-4">
+          <h3 className="font-semibold">Link another wallet</h3>
+          <p className="mt-1 text-sm text-steel">Keep your current verified wallet signed in to TradeEscrow. Switch your wallet connection to the new wallet, then sign the one-time SIWE message below. The backend verifies that signature and prevents a wallet from belonging to two identities.</p>
+          <button className="btn btn-ghost mt-3" disabled={linkingWallet || !address || identity.data.wallets.some((wallet) => wallet.address.toLowerCase() === address.toLowerCase())} onClick={linkCurrentWallet}>{linkingWallet ? "Waiting for wallet signature…" : "Link currently connected wallet"}</button>
+        </div>
         <div><h3 className="font-semibold">Role credentials</h3>{identity.data.roles.length ? <ul className="mt-2 grid gap-2 sm:grid-cols-3">{identity.data.roles.map((role, index) => <li key={role.role + role.status + index} className="rounded-card border border-line p-3"><p className="font-semibold capitalize">{role.role}</p><p className="mt-1 text-sm text-steel">{role.status}</p><p className="mt-1 text-xs text-steel">Expires {date(role.expiresAt)}</p></li>)}</ul> : <p className="mt-2 text-sm text-steel">No role credentials have been issued by the proofing provider.</p>}</div>
       </> : identity.isLoading ? <p className="text-sm text-steel">Loading identity record…</p> : isMissing ? <p className="text-sm text-steel">No identity is linked to this wallet yet. Complete trusted identity proofing below to create one. You cannot choose or invent your own DID.</p> : <p role="alert" className="text-sm text-port">{identity.error?.message ?? "Could not load identity."}</p>}
     </section>
