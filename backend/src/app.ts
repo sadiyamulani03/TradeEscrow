@@ -549,7 +549,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.get("/api/identity/registry/approved", async (req, reply) => {
     const reviewer = await requireIdentityReviewer(req, reply);
     if (!reviewer) return;
-    return { entries: await listApprovedRoleRegistryEntries(db) };
+    return { entries: await listApprovedRoleRegistryEntries(db, Math.floor(Date.now() / 1000), reviewer) };
   });
 
   app.post("/api/identity/roles/:id/review", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
