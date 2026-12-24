@@ -19,7 +19,7 @@ type Identity = {
   wallets: Array<{ address: string; linkedAt: number; verifiedAt: number }>;
   roles: Array<{ role: Role; status: string; issuedAt: number | null; expiresAt: number | null }>;
 };
-type PendingReview = { credentialId: number; did: string; role: Role; createdAt: number; issuer: string };
+type PendingReview = { credentialId: number; did: string; role: Role; createdAt: number; issuer: string; expiresAt: number | null };
 
 const date = (seconds: number | null) => seconds ? new Date(seconds * 1000).toLocaleDateString() : "—";
 
@@ -99,7 +99,7 @@ export default function IdentityPage() {
       body: JSON.stringify({
         decision,
         reason: reviewReason[id] ?? "",
-        ...(decision === "approved" ? { expiresAt: Math.floor(Date.now() / 1000) + 365 * 86400 } : {}),
+        ...(decision === "approved" ? { expiresAt: Math.min(Math.floor(Date.now() / 1000) + 365 * 86400, item.expiresAt ?? Number.MAX_SAFE_INTEGER) } : {}),
       }),
     }),
     onSuccess: async () => {
