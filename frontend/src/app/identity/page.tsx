@@ -7,6 +7,7 @@ import { CHAIN_ID } from "@/lib/chain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { IdentityRegistrySync } from "@/components/IdentityRegistrySync";
+import { ArbiterProfileSetup } from "@/components/ArbiterProfileSetup";
 
 type Role = "importer" | "exporter" | "arbiter";
 type Identity = {
@@ -167,6 +168,7 @@ export default function IdentityPage() {
         </li>)}</ul> : <p className="text-sm text-steel">No pending role reviews.</p>}
     </section>
     <IdentityRegistrySync />
+    <ArbiterProfileSetup />
     {notice && <p role="status" className="rounded-card border border-line p-3 text-sm">{notice}</p>}
     <section className="card glass p-4">
       <h2 className="heading text-lg">V2 on-chain registry</h2>
