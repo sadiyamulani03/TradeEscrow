@@ -24,16 +24,16 @@
 ### Notifications
 - Durable email/SMS/FCM delivery queue with verified, consented, enabled contacts, idempotent delivery rows, bounded retries and recovery of stale sending claims.
 - Email/SMS contact OTP verification, explicit consent and per-channel preferences; notification settings page added.
-- Resend, MSG91 Flow and Firebase Cloud Messaging HTTP v1 provider adapters are present. Push token registration API exists, but browser FCM permission/service-worker setup is still outstanding.
+- Resend and MSG91 adapters support expiring, HMAC-protected email/SMS verification codes. Firebase Cloud Messaging HTTP v1 adapter remains available for FCM tokens, but browser push subscription is deliberately disabled until a compatible Firebase Messaging/Web Push integration is configured.
 
 ## Release blockers / external dependencies
 
-- Trusted identity-proofing provider onboarding and API credentials are not available. The identity endpoint remains fail-closed; no DID should be issued based only on wallet-supplied claims. One-human/one-DID depends on a provider's stable deduplicated subject identifier.
+- A generic HTTPS identity-proofing gateway adapter, wallet-bound proof validation and environment configuration are implemented. Trusted provider/gateway onboarding and API credentials are still unavailable, so the endpoint remains fail-closed. One-human/one-DID depends on the configured provider returning a stable, deduplicated subject identifier and enforcing duplicate-person checks.
 - V2 is not deployed. It requires a funded Chainlink VRF v2.5 subscription, the selector added as a consumer, reviewer wallet setup, verified DID/role records, an arbiter pool, and the exact V2 escrow deployment block/address in backend and frontend configuration.
 - The revised traceability contract requires deployment with `LEGACY_ESCROW` set if V1 deals should also use the anchor. Configure `TRACEABILITY_ANCHOR_ADDRESS` in the backend and `NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS` in the frontend.
-- Local dependency installation, backend/frontend typechecks and builds, all test suites, Foundry compilation and tests, MySQL migrations and both indexers have been run against a local Anvil chain and MySQL 8 and pass (see docs/FINAL-VERIFICATION-REPORT.md). End-to-end tests against Polygon Amoy have not been run and require a live RPC and funded accounts.
-- No deployment, GitHub push, or Vercel deployment has been performed.
+- GitHub CI run 51600572912 passed the backend typecheck, test suite and build, frontend checks/build and V1/V2 Foundry build/tests. The newest documentation and identity-readiness UI commits are in a follow-up CI run. Polygon Amoy end-to-end tests have not been run and require a live RPC and funded accounts.
+- The implementation work is on a draft feature branch / PR. It has not been merged to main, and no Render, Vercel or on-chain deployment has been performed.
 
 ## Required release gate
 
-Install workspace dependencies; run backend/frontend typechecks and tests; run all V1/V2 Foundry tests; test migrations and both indexers against MySQL 8 and a local chain; deploy V2 and the revised traceability anchor to Amoy; configure the VRF subscription and reviewer/arbiter registry; configure the two indexers and anchor addresses; then run full browser-wallet and public-tracking smoke tests. Keep V1 deals on the V1 contract.
+Confirm the latest CI run passes backend/frontend typechecks, all tests, builds and V1/V2 Foundry tests; test both indexers against MySQL 8 and a local chain; onboard the trusted identity provider and publish resolvable did:web documents; deploy V2 and the revised traceability anchor to Amoy; configure the VRF subscription and reviewer/arbiter registry; configure the existing Render/Vercel services; then run full browser-wallet and public-tracking smoke tests. Keep V1 deals on the V1 contract.

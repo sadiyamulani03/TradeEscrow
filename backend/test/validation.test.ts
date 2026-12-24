@@ -93,6 +93,70 @@ describe("config", () => {
     const configured = loadConfig({ ...production, START_BLOCK: "55342850" } as never);
     expect(configured.deployment.startBlock).toBe(55342850);
   });
+  it("requires the identity registry and traceability anchor for production V2", () => {
+    const productionV2 = {
+      ...base,
+      NODE_ENV: "production",
+      CHAIN_ID: "80002",
+      V2_ESCROW_ADDRESS: `0x${"4".repeat(40)}`,
+      V2_START_BLOCK: "123456",
+    };
+    expect(() => loadConfig(productionV2 as never)).toThrow(/IDENTITY_ARBITER_REGISTRY_ADDRESS/);
+    const withRegistry = {
+      ...productionV2,
+      IDENTITY_ARBITER_REGISTRY_ADDRESS: `0x${"5".repeat(40)}`,
+    };
+    expect(() => loadConfig(withRegistry as never)).toThrow(/TRACEABILITY_ANCHOR_ADDRESS/);
+    const withAnchor = {
+      ...withRegistry,
+      TRACEABILITY_ANCHOR_ADDRESS: `0x${"6".repeat(40)}`,
+    };
+    expect(() => loadConfig(withAnchor as never)).toThrow(/Trusted identity proofing/);
+    const withProofing = {
+      ...withAnchor,
+      IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://issuer.example",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+      DID_WEB_DOMAIN: "identity.example",
+    };
+    expect(() => loadConfig(withProofing as never)).toThrow(/IDENTITY_REVIEWER_WALLETS/);
+    const configured = loadConfig({
+      ...withProofing,
+      IDENTITY_REVIEWER_WALLETS: `0x${"7".repeat(40)}`,
+    } as never);
+    expect(configured.identityArbiterRegistryAddress).toBe(`0x${"5".repeat(40)}`);
+    expect(configured.traceabilityAnchorAddress).toBe(`0x${"6".repeat(40)}`);
+    expect(configured.identityReviewerWallets).toEqual([`0x${"7".repeat(40)}`]);
+  });
+  it("requires complete trusted identity proofing configuration", () => {
+    expect(() => loadConfig({ ...base, IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify" } as never))
+      .toThrow(/Identity proofing requires/);
+    const configured = loadConfig({
+      ...base,
+      IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://issuer.example",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+      DID_WEB_DOMAIN: "identity.example",
+    } as never);
+    expect(configured.identityProofing).toMatchObject({
+      verifyUrl: "https://identity.example/verify",
+      issuer: "https://issuer.example",
+      didWebDomain: "identity.example",
+    });
+  });
+  it("requires HTTPS for identity proofing in production", () => {
+    expect(() => loadConfig({
+      ...base,
+      NODE_ENV: "production",
+      IDENTITY_PROOFING_VERIFY_URL: "http://identity.example/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://issuer.example",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+      DID_WEB_DOMAIN: "identity.example",
+    } as never)).toThrow(/must use HTTPS/);
+  });
   it("applies chain defaults and env overrides", () => {
     const c = loadConfig({ ...base, ESCROW_ADDRESS: `0x${"2".repeat(40)}`, TOKEN_ADDRESS: `0x${"3".repeat(40)}` } as never);
     expect(c.confirmations).toBe(0);

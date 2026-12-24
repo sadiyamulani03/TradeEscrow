@@ -10,8 +10,18 @@ import v2EscrowAbi from "./abi/TradeEscrowV2.json" with { type: "json" };
 import { ResendEmailProvider } from "./email.js";
 import { FirebasePushProvider, Msg91SmsProvider } from "./providers.js";
 import { NotificationDeliveryWorker } from "./notification-delivery.js";
+import { HttpIdentityProofingProvider } from "./identity-provider.js";
 
 const cfg = loadConfig();
+const identityProofing = cfg.identityProofing ? {
+  provider: new HttpIdentityProofingProvider(
+    cfg.identityProofing.verifyUrl,
+    cfg.identityProofing.apiKey,
+    cfg.identityProofing.issuer,
+  ),
+  subjectHashSecret: cfg.identityProofing.subjectHashSecret,
+  didWebDomain: cfg.identityProofing.didWebDomain,
+} : undefined;
 const pool = createPool(cfg.databaseUrl, cfg.databaseSsl, cfg.databaseAllowPublicKeyRetrieval, cfg.databaseSslRejectUnauthorized);
 const primaryClient = createPublicClient({ chain: cfg.chain, transport: http(cfg.rpcUrl) });
 const fallbackClient = cfg.rpcUrlFallback ? createPublicClient({ chain: cfg.chain, transport: http(cfg.rpcUrlFallback) }) : null;
@@ -83,12 +93,11 @@ const v2Indexer = cfg.v2Deployment ? new Indexer(pool, client, {
 }) : null;
 
 const app = await buildApp({
-  cfg, db: pool, client, indexer, v2Indexer, emailNotifier,
+  cfg, db: pool, client, indexer, v2Indexer, emailNotifier, identityProofing,
   notificationSetup: {
-    sendEmail: async (to, code) => {
-      if (!emailProvider) throw new Error("Resend email verification is not configured");
+    sendEmail: emailProvider ? async (to, code) => {
       await emailProvider.send({ to, dealId: "contact-verification", event: "deal.created", summary: `Your TradeEscrow verification code is ${code}. It expires in 10 minutes.` });
-    },
+    } : undefined,
     sms: smsProvider,
   },
 });

@@ -9,7 +9,7 @@ const title = (s: string) => s.replaceAll("_", " ").replace(/^./, (c) => c.toUpp
 
 export default function PublicTrackingPage() {
   const { token } = useParams<{ token: string }>();
-  const valid = /^[a-f0-9]{48}$/.test(token ?? "");
+  const valid = /^[a-f0-9]{64}$/.test(token ?? "");
   const trace = useQuery({ queryKey: ["public-trace", token], enabled: valid, queryFn: () => api<PublicTrace>(`/api/track/${token}`) });
   if (!valid) return <main className="mx-auto max-w-3xl px-4 py-16"><h1 className="display text-3xl">Invalid tracking link</h1></main>;
   if (trace.isLoading) return <main className="mx-auto max-w-3xl px-4 py-16"><p className="text-steel">Loading product journey…</p></main>;

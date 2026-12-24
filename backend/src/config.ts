@@ -38,6 +38,11 @@ const EnvSchema = z.object({
   POLL_MS: z.coerce.number().int().positive().default(4000),
   AUTH_RATE_LIMIT: z.coerce.number().int().positive().default(10),
   IDENTITY_REVIEWER_WALLETS: z.string().default(""),
+  IDENTITY_PROOFING_VERIFY_URL: z.string().url().optional(),
+  IDENTITY_PROOFING_API_KEY: z.string().min(16).optional(),
+  IDENTITY_PROOFING_ISSUER: z.string().min(1).max(160).optional(),
+  IDENTITY_SUBJECT_HASH_SECRET: z.string().min(32).optional(),
+  DID_WEB_DOMAIN: z.string().min(1).optional(),
   ESCROW_ADDRESS: address.optional(),
   TOKEN_ADDRESS: address.optional(),
   START_BLOCK: z.coerce.number().int().min(0).optional(),
@@ -62,6 +67,7 @@ const EnvSchema = z.object({
   V2_START_BLOCK: z.coerce.number().int().min(0).optional(),
   // Traceability anchor (on-chain product checkpoint commitments).
   TRACEABILITY_ANCHOR_ADDRESS: address.optional(),
+  IDENTITY_ARBITER_REGISTRY_ADDRESS: address.optional(),
 });
 
 export interface Config {
@@ -84,6 +90,13 @@ export interface Config {
   pollMs: number;
   authRateLimit: number;
   identityReviewerWallets: string[];
+  identityProofing: {
+    verifyUrl: string;
+    apiKey: string;
+    issuer: string;
+    subjectHashSecret: string;
+    didWebDomain: string;
+  } | null;
   privyAppId: string | null;
   privyJwksUrl: string | null;
   emailProvider: "none" | "smtp" | "resend" | "sendgrid";
@@ -99,6 +112,7 @@ export interface Config {
   fcmServiceAccountJson: string | null;
   v2Deployment: { escrow: `0x${string}`; startBlock: number } | null;
   traceabilityAnchorAddress: `0x${string}` | null;
+  identityArbiterRegistryAddress: `0x${string}` | null;
   deployment: Deployment;
 }
 
@@ -134,6 +148,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid environment: ${msg}`);
   }
   const e = parsed.data;
+  const identityProofingFields = [e.IDENTITY_PROOFING_VERIFY_URL, e.IDENTITY_PROOFING_API_KEY, e.IDENTITY_PROOFING_ISSUER, e.IDENTITY_SUBJECT_HASH_SECRET, e.DID_WEB_DOMAIN];
+  const identityProofingConfigured = identityProofingFields.every(Boolean);
+  if (identityProofingFields.some(Boolean) && !identityProofingConfigured) {
+    throw new Error("Identity proofing requires IDENTITY_PROOFING_VERIFY_URL, IDENTITY_PROOFING_API_KEY, IDENTITY_PROOFING_ISSUER, IDENTITY_SUBJECT_HASH_SECRET and DID_WEB_DOMAIN");
+  }
+  if (identityProofingConfigured && e.NODE_ENV === "production" && new URL(e.IDENTITY_PROOFING_VERIFY_URL!).protocol !== "https:") {
+    throw new Error("Identity proofing gateway must use HTTPS in production");
+  }
+  const identityReviewerWallets = e.IDENTITY_REVIEWER_WALLETS.split(",")
+    .map((wallet) => wallet.trim().toLowerCase())
+    .filter((wallet) => /^0x[0-9a-f]{40}$/.test(wallet));
+  const identityProofing = identityProofingConfigured ? {
+    verifyUrl: e.IDENTITY_PROOFING_VERIFY_URL!,
+    apiKey: e.IDENTITY_PROOFING_API_KEY!,
+    issuer: e.IDENTITY_PROOFING_ISSUER!,
+    subjectHashSecret: e.IDENTITY_SUBJECT_HASH_SECRET!,
+    didWebDomain: e.DID_WEB_DOMAIN!,
+  } : null;
   const chain = findChain(e.CHAIN_ID);
   const rpcUrl = e.RPC_URL ?? chain.rpcUrls.default.http[0];
   if (!rpcUrl) throw new Error("RPC_URL is required for this chain");
@@ -157,6 +189,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.NODE_ENV === "production" && v2Deployment && v2Deployment.startBlock === 0) {
     throw new Error("V2_START_BLOCK must be set to the V2 escrow deployment block in production.");
   }
+  if (e.NODE_ENV === "production" && v2Deployment && !e.IDENTITY_ARBITER_REGISTRY_ADDRESS) {
+    throw new Error("IDENTITY_ARBITER_REGISTRY_ADDRESS is required when V2 is enabled in production.");
+  }
+  if (e.NODE_ENV === "production" && v2Deployment && !e.TRACEABILITY_ANCHOR_ADDRESS) {
+    throw new Error("TRACEABILITY_ANCHOR_ADDRESS is required when V2 is enabled in production.");
+  }
+  if (e.NODE_ENV === "production" && v2Deployment && !identityProofing) {
+    throw new Error("Trusted identity proofing must be configured before V2 is enabled in production.");
+  }
+  if (e.NODE_ENV === "production" && v2Deployment && identityReviewerWallets.length === 0) {
+    throw new Error("IDENTITY_REVIEWER_WALLETS must contain at least one valid reviewer when V2 is enabled in production.");
+  }
 
   return {
     nodeEnv: e.NODE_ENV,
@@ -177,7 +221,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     reorgDepth: e.REORG_DEPTH,
     pollMs: e.POLL_MS,
     authRateLimit: e.AUTH_RATE_LIMIT,
-    identityReviewerWallets: e.IDENTITY_REVIEWER_WALLETS.split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^0x[0-9a-f]{40}$/.test(s)),
+    identityReviewerWallets,
+    identityProofing,
     privyAppId: e.PRIVY_APP_ID ?? null,
     privyJwksUrl: e.PRIVY_JWKS_URL ?? null,
     emailProvider: e.EMAIL_PROVIDER ?? "none",
@@ -193,6 +238,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     fcmServiceAccountJson: e.FCM_SERVICE_ACCOUNT_JSON ?? null,
     v2Deployment,
     traceabilityAnchorAddress: (e.TRACEABILITY_ANCHOR_ADDRESS as `0x${string}` | undefined) ?? null,
+    identityArbiterRegistryAddress: (e.IDENTITY_ARBITER_REGISTRY_ADDRESS as `0x${string}` | undefined) ?? null,
     deployment,
   };
 }

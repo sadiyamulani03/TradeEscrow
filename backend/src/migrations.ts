@@ -301,6 +301,23 @@ export const MIGRATIONS: Migration[] = [
 ) ${OPTS}`,
     ],
   },
+  {
+    id: 7,
+    name: "notification_contact_verification",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS notification_contact_verifications (
+  wallet_address CHAR(42)        NOT NULL,
+  channel        ENUM('email','sms') NOT NULL,
+  destination    VARCHAR(255)    NOT NULL,
+  code_hash      CHAR(64)        NOT NULL,
+  expires_at     BIGINT UNSIGNED NOT NULL,
+  attempts       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (wallet_address, channel, destination),
+  KEY notification_contact_verification_expiry (expires_at)
+) ${OPTS}`,
+    ],
+  },
 ];
 
 /** Run pending migrations. A MySQL named lock makes this safe if several instances boot at once. */

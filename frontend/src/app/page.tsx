@@ -5,11 +5,11 @@ const OUTCOMES: Array<[string, string]> = [
   ["The goods arrive and the buyer approves", "The exporter is paid immediately."],
   ["The buyer says nothing", "When the inspection window ends, anyone can release the payment to the exporter."],
   ["Nothing ships by the deadline", "The buyer takes a full refund. No fee."],
-  ["They disagree", "The arbiter both sides chose splits the money by percentage. If the arbiter never rules, it splits 50/50."],
+  ["They disagree", "The deal’s assigned arbiter resolves the dispute under the escrow contract rules."],
 ];
 
 const STEPS = [
-  ["Exporter opens a deal", "Sets the buyer, the arbiter, the amount and the ship-by date."],
+  ["Exporter opens a deal", "Sets the buyer, amount and ship-by date. Eligible V2 deals request neutral arbiter assignment."],
   ["Importer locks payment", "The stablecoin moves into the contract. Neither side holds it."],
   ["Exporter ships and records proof", "A fingerprint of the shipping document is stored on-chain."],
   ["Importer approves", "The contract pays the exporter in the same transaction."],
@@ -28,6 +28,7 @@ export default function Home() {
           <div className="mt-8 flex flex-wrap gap-3">
             <Link href="/deals/new" className="btn btn-primary shimmer">Start a deal</Link>
             <Link href="/dashboard" className="btn btn-ghost">Open the dashboard</Link>
+            <Link href="/deals/new-v2" className="btn btn-ghost">Neutral-arbiter deal</Link>
           </div>
         </div>
 
@@ -92,7 +93,7 @@ export default function Home() {
         <h2 id="honest" className="heading text-xl">What this is, and isn’t</h2>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-steel">
           <li>A working prototype on a test network. The mDDSC token is a free mock with no value.</li>
-          <li>One arbiter per deal, chosen by the two parties. Choose someone both sides trust.</li>
+          <li>Legacy V1 deals retain their originally recorded arbiter. The separate V2 workflow requests neutral assignment from an eligible, verified arbiter pool.</li>
           <li>The contracts haven’t been professionally audited. Don’t use real money.</li>
         </ul>
       </section>
