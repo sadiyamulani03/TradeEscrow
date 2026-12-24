@@ -29,6 +29,11 @@ export default function IdentityPage() {
   const [reviewReason, setReviewReason] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState("");
 
+  const appConfig = useQuery({
+    queryKey: ["app-config"],
+    retry: false,
+    queryFn: () => api<{ identity?: { proofingConfigured: boolean; reviewersConfigured: boolean } }>("/api/config"),
+  });
   const identity = useQuery({
     queryKey: ["identity", address],
     enabled: !!address,
@@ -104,7 +109,8 @@ export default function IdentityPage() {
 
   const isMissing = identity.error instanceof ApiError && identity.error.status === 404;
   const isReviewerDenied = reviews.error instanceof ApiError && reviews.error.status === 403;
-  const canSubmit = proof.trim().length > 0 && !verify.isPending;
+  const providerReady = appConfig.data?.identity?.proofingConfigured === true;
+  const canSubmit = providerReady && proof.trim().length > 0 && !verify.isPending;
 
   if (!isConnected || !address) {
     return <main className="mx-auto max-w-3xl py-16 text-center"><h1 className="display text-4xl">Identity & roles</h1><p className="mt-3 text-steel">Connect and sign in with your wallet to manage your TradeEscrow identity.</p></main>;
@@ -142,7 +148,9 @@ export default function IdentityPage() {
       <div><h2 className="heading text-xl">Verify identity</h2><p className="mt-1 text-sm text-steel">Paste the signed proof issued by the configured identity-proofing provider. The server verifies it and derives the DID from the provider’s stable subject identifier. Do not paste identity documents or sensitive personal data here.</p></div>
       <textarea className="field min-h-28" value={proof} onChange={(event) => setProof(event.target.value)} maxLength={8000} placeholder="Provider-issued proof token" aria-label="Provider-issued identity proof" />
       <button className="btn btn-primary" disabled={!canSubmit} onClick={() => verify.mutate()}>{verify.isPending ? "Verifying…" : "Verify and register identity"}</button>
-      {!identity.data && <p className="text-xs text-steel">If proofing is not configured on the existing backend, the server will safely reject registration. No demo or self-asserted identity is created.</p>}
+      {!providerReady && <p role="status" className="text-xs text-steel">Trusted identity proofing is not configured on the backend. DID registration is disabled until the provider gateway and its server-side credentials are configured. No demo or self-asserted identity can be created.</p>}
+      {appConfig.data?.identity?.reviewersConfigured === false && <p className="text-xs text-steel">Independent role review is currently disabled because no reviewer wallets are configured.</p>}
+      {appConfig.isError && <p className="text-xs text-port">Could not load identity provider readiness from the backend.</p>}
     </section>
 
     <section className="card glass space-y-4 p-5">
