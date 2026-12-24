@@ -11,7 +11,7 @@ import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
 import { STATUS, serializeDeal, toOnChainDealView, type DealRow, type OnChainDeal } from "./deals.js";
 import { AuthError, issueNonce, verifySiwe } from "./auth.js";
-import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, registerProofedIdentity, reviewRoleCredential } from "./identity.js";
+import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listApprovedRoleRegistryEntries, listPendingRoleReviews, registerProofedIdentity, reviewRoleCredential } from "./identity.js";
 import type { IdentityProofingConfig } from "./identity-provider.js";
 import { EmailNotifier } from "./email.js";
 import type { DeliveryProvider } from "./providers.js";
@@ -543,6 +543,13 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const reviewer = await requireIdentityReviewer(req, reply);
     if (!reviewer) return;
     return { reviews: await listPendingRoleReviews(db) };
+  });
+
+  // Exposes minimal commitments for approved credentials to authorized on-chain reviewers.
+  app.get("/api/identity/registry/approved", async (req, reply) => {
+    const reviewer = await requireIdentityReviewer(req, reply);
+    if (!reviewer) return;
+    return { entries: await listApprovedRoleRegistryEntries(db) };
   });
 
   app.post("/api/identity/roles/:id/review", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
