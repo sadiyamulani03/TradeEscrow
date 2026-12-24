@@ -37,7 +37,7 @@ console.log(`Verified ${canonicalFiles.length} deployment record(s) across root,
 
 const v2CanonicalDir = resolve(canonicalDir, "v2");
 if (existsSync(v2CanonicalDir)) {
-  const v2Files = readdirSync(v2CanonicalDir).filter((name) => /^\\d+\\.json$/.test(name));
+  const v2Files = readdirSync(v2CanonicalDir).filter((name) => /^\d+\.json$/.test(name));
   for (const filename of v2Files) {
     const canonical = JSON.parse(readFileSync(resolve(v2CanonicalDir, filename), "utf8"));
     if (String(canonical.chainId) !== basename(filename, ".json")
