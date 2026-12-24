@@ -858,9 +858,32 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
     const checkpoints = await rows<{ sequence: string; type: string; previous_hash: string | null; checkpoint_hash: string; actor: string; visibility: string; location: string | null; country_code: string | null; notes: string | null; created_at: string }>(
       db,
-      "SELECT * FROM product_checkpoints WHERE product_id = ? AND visibility = 'public' ORDER BY sequence ASC",
+      "SELECT * FROM product_checkpoints WHERE product_id = ? ORDER BY sequence ASC",
       [product.id],
     );
+
+    let anchor: { registered: boolean; latestHash?: string | null; checkpointCount?: number; matchesOffchain?: boolean; unavailable?: boolean } = { registered: false };
+    if (cfg.traceabilityAnchorAddress) {
+      try {
+        const onchain = await client.readContract({
+          address: cfg.traceabilityAnchorAddress,
+          abi: traceabilityAbi as Abi,
+          functionName: "getProduct",
+          args: [keccak256(toBytes(product.id))],
+        }) as { latestHash: Hex; checkpointCount: bigint; exists: boolean };
+        const offchainHead = product.latest_hash ? `0x${product.latest_hash.replace(/^0x/, "")}`.toLowerCase() : `0x${"0".repeat(64)}`;
+        anchor = {
+          registered: onchain.exists,
+          latestHash: onchain.exists ? onchain.latestHash : null,
+          checkpointCount: Number(onchain.checkpointCount),
+          matchesOffchain: onchain.exists
+            && Number(onchain.checkpointCount) === Number(product.checkpoint_count) + 1
+            && onchain.latestHash.toLowerCase() === offchainHead,
+        };
+      } catch {
+        anchor = { registered: false, unavailable: true };
+      }
+    }
 
     return {
       product: {
@@ -871,10 +894,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
         originCountry: product.origin_country,
         createdAt: Number(product.created_at),
       },
-      anchor: product.registered === 1
-        ? { registered: true, latestHash: product.latest_hash ?? null, checkpointCount: Number(product.checkpoint_count), matchesOffchain: true }
-        : { registered: false },
-      checkpoints: checkpoints.map((c) => ({
+      anchor,
+      checkpoints: checkpoints.filter((c) => c.visibility === "public").map((c) => ({
         type: c.type,
         eventAt: Number(c.created_at),
         actor: c.actor,
