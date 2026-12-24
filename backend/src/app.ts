@@ -509,7 +509,11 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     if (!user) return reply.code(401).send({ error: "Sign in with your wallet first" });
     const identity = await getIdentityForWallet(db, user);
     if (!identity) return reply.code(404).send({ error: "No verified identity is linked to this wallet" });
-    return { identity };
+    const subjectHash = identity.did.match(/:users:([a-f0-9]{64})$/)?.[1];
+    const didDocumentUrl = ctx.identityProofing && subjectHash
+      ? `https://${ctx.identityProofing.didWebDomain.toLowerCase()}/users/${subjectHash}/did.json`
+      : null;
+    return { identity, didDocumentUrl };
   });
 
   app.post("/api/identity/wallets", { config: { rateLimit: { max: cfg.authRateLimit, timeWindow: "1 minute" } } }, async (req, reply) => {
