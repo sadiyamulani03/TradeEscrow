@@ -86,6 +86,13 @@ describe("config", () => {
     expect(() => loadConfig({ ...base, CHAIN_ID: "424242" } as never)).toThrow(/Unknown CHAIN_ID/);
     expect(() => loadConfig({ ...base, ESCROW_ADDRESS: "0x123" } as never)).toThrow(/Invalid environment/);
   });
+  it("rejects malformed and duplicate identity reviewer wallets", () => {
+    expect(() => loadConfig({ ...base, IDENTITY_REVIEWER_WALLETS: "0x1234" } as never)).toThrow(/valid comma-separated wallet addresses/);
+    const wallet = "0x" + "1".repeat(40);
+    expect(() => loadConfig({ ...base, IDENTITY_REVIEWER_WALLETS: `${wallet},${wallet}` } as never)).toThrow(/duplicate wallet addresses/);
+    expect(loadConfig({ ...base, IDENTITY_REVIEWER_WALLETS: wallet }).identityReviewerWallets).toEqual([wallet]);
+  });
+
   it("requires DID_WEB_DOMAIN to be a hostname, not a URL or path", () => {
     const proofing = {
       IDENTITY_PROOFING_VERIFY_URL: "https://proofing.example.org/verify",
