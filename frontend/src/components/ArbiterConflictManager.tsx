@@ -33,12 +33,16 @@ export function ArbiterConflictManager() {
     queryKey: ["identity-registry-conflict", arbiter, party, registry],
     enabled: !!registry && !!publicClient && isAddress(arbiter) && isAddress(party),
     retry: false,
-    queryFn: () => publicClient!.readContract({
-      address: registry!,
-      abi: identityArbiterRegistryAbi,
-      functionName: "conflicts",
-      args: [arbiter as `0x${string}`, party as `0x${string}`],
-    }),
+    queryFn: async () => {
+      const partyDid = await publicClient!.readContract({
+        address: registry!, abi: identityArbiterRegistryAbi, functionName: "walletDid", args: [party as `0x${string}`],
+      });
+      if (partyDid === `0x${"0".repeat(64)}`) return false;
+      return publicClient!.readContract({
+        address: registry!, abi: identityArbiterRegistryAbi, functionName: "identityConflicts",
+        args: [arbiter as `0x${string}`, partyDid],
+      });
+    },
   });
 
   const save = useMutation({
