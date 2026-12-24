@@ -106,6 +106,7 @@ describe("identity registry service", () => {
     });
     expect(JSON.stringify(entries)).not.toContain("vault/ref-b");
     expect(JSON.stringify(entries)).not.toContain("credential-b");
+    expect(await listApprovedRoleRegistryEntries(db, 1800000100, wallet(1))).toEqual([]);
   });
 
   it("allows an independent reviewer to approve a pending role and records an audit event", async () => {
