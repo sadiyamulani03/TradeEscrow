@@ -96,9 +96,9 @@ export async function applyEvent(q: Q, ev: IndexedEvent): Promise<void> {
       const now = ev.blockTime;
       for (const recipient of [...new Set(copy.recipients(deal).map(lower))]) {
         await exec(q,
-          `INSERT IGNORE INTO in_app_notifications (deal_id, event, recipient, title, message, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [ev.dealId, ev.name, recipient, copy.title, copy.message, now]);
+          `INSERT IGNORE INTO in_app_notifications (deal_id, event, recipient, title, message, created_at, contract_address)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [ev.dealId, ev.name, recipient, copy.title, copy.message, now, ev.sourceAddress ?? null]);
       }
     }
   }
