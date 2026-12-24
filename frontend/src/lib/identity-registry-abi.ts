@@ -1,6 +1,23 @@
 export const identityArbiterRegistryAbi = [
   {
     type: "function",
+    name: "owner",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    type: "function",
+    name: "setReviewer",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "reviewer", type: "address" },
+      { name: "enabled", type: "bool" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
     name: "conflicts",
     stateMutability: "view",
     inputs: [
