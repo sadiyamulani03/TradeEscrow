@@ -35,7 +35,7 @@ describe("MySQL schema and migrations", () => {
       "deal_meta", "deals", "email_notifications", "events",
       "identity_role_credentials", "identity_role_review_events", "identity_subjects", "identity_wallets",
       "in_app_notifications",
-      "kv", "nonces", "notification_contacts", "notification_deliveries", "product_checkpoints", "products", "schema_migrations",
+      "kv", "nonces", "notification_contact_verifications", "notification_contacts", "notification_deliveries", "product_checkpoints", "products", "schema_migrations",
     ]);
     const amount = await one<{ COLUMN_TYPE: string }>(db, "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deals' AND COLUMN_NAME = 'amount'");
     expect(amount!.COLUMN_TYPE).toMatch(/decimal\(30,0\)/i);
