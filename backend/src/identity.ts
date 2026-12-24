@@ -7,7 +7,7 @@ export type RoleStatus = "pending" | "approved" | "rejected" | "suspended" | "re
 export type IdentityRole = "importer" | "exporter" | "arbiter";
 
 export class IdentityError extends Error {
-  constructor(message: string, readonly code: "NOT_FOUND" | "NOT_VERIFIED" | "WALLET_ALREADY_LINKED" | "INVALID_WALLET" | "FORBIDDEN" | "INVALID_REVIEW" = "NOT_FOUND") {
+  constructor(message: string, readonly code: "NOT_FOUND" | "NOT_VERIFIED" | "WALLET_ALREADY_LINKED" | "WALLET_LINK_REQUIRED" | "INVALID_WALLET" | "FORBIDDEN" | "INVALID_REVIEW" = "NOT_FOUND") {
     super(message);
     this.name = "IdentityError";
   }
@@ -314,6 +314,7 @@ export async function registerProofedIdentity(
       [config.provider.issuer, subjectHash],
     );
 
+    const createdIdentity = !identity;
     if (!identity) {
       const inserted = await exec(
         connection,
@@ -337,6 +338,12 @@ export async function registerProofedIdentity(
       throw new IdentityError("This wallet is already linked to a different identity.", "WALLET_ALREADY_LINKED");
     }
     if (!linked) {
+      if (!createdIdentity) {
+        throw new IdentityError(
+          "This verified identity already exists. Sign in with one of its linked wallets and use the signed wallet-link flow.",
+          "WALLET_LINK_REQUIRED",
+        );
+      }
       await exec(
         connection,
         "INSERT INTO identity_wallets (wallet_address, identity_id, linked_at, verified_at) VALUES (?, ?, ?, ?)",
