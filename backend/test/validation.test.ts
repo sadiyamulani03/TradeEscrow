@@ -93,6 +93,34 @@ describe("config", () => {
     const configured = loadConfig({ ...production, START_BLOCK: "55342850" } as never);
     expect(configured.deployment.startBlock).toBe(55342850);
   });
+  it("requires complete trusted identity proofing configuration", () => {
+    expect(() => loadConfig({ ...base, IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify" } as never))
+      .toThrow(/Identity proofing requires/);
+    const configured = loadConfig({
+      ...base,
+      IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://issuer.example",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+      DID_WEB_DOMAIN: "identity.example",
+    } as never);
+    expect(configured.identityProofing).toMatchObject({
+      verifyUrl: "https://identity.example/verify",
+      issuer: "https://issuer.example",
+      didWebDomain: "identity.example",
+    });
+  });
+  it("requires HTTPS for identity proofing in production", () => {
+    expect(() => loadConfig({
+      ...base,
+      NODE_ENV: "production",
+      IDENTITY_PROOFING_VERIFY_URL: "http://identity.example/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://issuer.example",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+      DID_WEB_DOMAIN: "identity.example",
+    } as never)).toThrow(/must use HTTPS/);
+  });
   it("applies chain defaults and env overrides", () => {
     const c = loadConfig({ ...base, ESCROW_ADDRESS: `0x${"2".repeat(40)}`, TOKEN_ADDRESS: `0x${"3".repeat(40)}` } as never);
     expect(c.confirmations).toBe(0);
