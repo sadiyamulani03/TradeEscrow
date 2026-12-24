@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.20;
+
+import {Test} from "forge-std/Test.sol";
+import {IdentityArbiterRegistry} from "../../src/v2/IdentityArbiterRegistry.sol";
+
+contract IdentityArbiterRegistryTest is Test {
+    IdentityArbiterRegistry registry;
+    address reviewer = makeAddr("reviewer");
+    address person = makeAddr("person");
+    address linkedWallet = makeAddr("linked-wallet");
+    address arbiter = makeAddr("arbiter");
+    address exporter = makeAddr("exporter");
+    address importer = makeAddr("importer");
+    bytes32 didHash = keccak256("person-did");
+    bytes32 arbiterRole = keccak256("arbiter");
+
+    function setUp() public {
+        vm.prank(reviewer);
+        registry = new IdentityArbiterRegistry(reviewer);
+    }
+
+    function test_oneDIDCannotBeRegisteredToTwoPeople() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(person, didHash);
+
+        vm.prank(reviewer);
+        vm.expectRevert(IdentityArbiterRegistry.AlreadyRegistered.selector);
+        registry.registerIdentity(linkedWallet, didHash);
+    }
+
+    function test_additionalWalletMustAcceptItsOwnLink() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(person, didHash);
+
+        vm.prank(person);
+        registry.requestWalletLink(linkedWallet);
+
+        assertEq(registry.walletDid(linkedWallet), bytes32(0));
+        vm.prank(linkedWallet);
+        registry.acceptWalletLink();
+        assertEq(registry.walletDid(linkedWallet), didHash);
+        assertTrue(registry.sameIdentity(person, linkedWallet));
+    }
+
+    function test_reviewerCanRevokeApprovedRoleAndArbiterBecomesIneligible() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("credential"), uint40(block.timestamp + 30 days));
+
+        vm.prank(arbiter);
+        bytes32[] memory skills = new bytes32[](0);
+        registry.setArbiterProfile(true, true, 3, skills);
+        assertTrue(registry.hasApprovedRole(arbiter, arbiterRole));
+
+        vm.prank(reviewer);
+        registry.revokeRole(arbiter, arbiterRole);
+        assertFalse(registry.hasApprovedRole(arbiter, arbiterRole));
+
+        bytes32[] memory requiredSkills = new bytes32[](0);
+        assertFalse(registry.isEligible(arbiter, exporter, importer, requiredSkills));
+    }
+
+    function test_profileUpdateReplacesOldExpertise() public {
+        bytes32 electronics = keccak256("electronics");
+        bytes32 textiles = keccak256("textiles");
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("credential"), uint40(block.timestamp + 30 days));
+
+        bytes32[] memory firstSkills = new bytes32[](1);
+        firstSkills[0] = electronics;
+        vm.prank(arbiter);
+        registry.setArbiterProfile(true, true, 3, firstSkills);
+        assertTrue(registry.expertise(arbiter, electronics));
+
+        bytes32[] memory replacementSkills = new bytes32[](1);
+        replacementSkills[0] = textiles;
+        vm.prank(arbiter);
+        registry.setArbiterProfile(true, true, 3, replacementSkills);
+
+        assertFalse(registry.expertise(arbiter, electronics));
+        assertTrue(registry.expertise(arbiter, textiles));
+    }
+
+    function test_expiredRoleCannotBeUsed() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("credential"), uint40(block.timestamp + 1));
+        vm.warp(block.timestamp + 2);
+        assertFalse(registry.hasApprovedRole(arbiter, arbiterRole));
+    }
+}
