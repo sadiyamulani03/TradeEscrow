@@ -159,6 +159,7 @@ export function toOnChainDealView(id: string, d: OnChainDeal): DealRow {
     opened_at: 0,
     updated_block: 0,
     updated_at: 0,
+    contract_address: null,
   } as unknown as DealRow;
 }
 
@@ -167,7 +168,7 @@ export interface DealRow {
   export_deadline: number; dispute_window: number; fee_bps: number; status: StatusName;
   shipped_at: number | null; disputed_at: number | null; evidence_hash: string | null;
   settlement: unknown; opened_block: number; opened_at: number;
-  updated_block: number; updated_at: number;
+  updated_block: number; updated_at: number; contract_address?: string | null;
 }
 
 export function serializeDeal(r: DealRow) {
@@ -188,5 +189,6 @@ export function serializeDeal(r: DealRow) {
     openedBlock: Number(r.opened_block),
     openedAt: Number(r.opened_at),
     updatedAt: Number(r.updated_at),
+    contractAddress: r.contract_address ?? null,
   };
 }
