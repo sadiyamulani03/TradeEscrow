@@ -24,6 +24,18 @@ describe("HTTP identity proofing gateway", () => {
     });
   });
 
+  it("rejects role claims without private evidence references or a future expiry", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      verified: true,
+      issuer,
+      subjectId: "stable-provider-subject",
+      walletAddress: wallet,
+      roles: [{ role: "arbiter", credentialRef: "credential-1" }],
+    }), { status: 200 })));
+    const provider = new HttpIdentityProofingProvider("https://proofing.example.org/verify", "k".repeat(32), issuer);
+    await expect(provider.verifyProof("signed-proof", wallet)).rejects.toThrow(/private evidence-vault reference/);
+  });
+
   it("rejects a proof bound to another wallet", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
       verified: true, issuer, subjectId: "stable-provider-subject",
