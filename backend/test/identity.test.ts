@@ -193,7 +193,6 @@ describe("identity registry service", () => {
   });
 
   it("does not reissue a rejected, suspended, or revoked role from a later provider proof", async () => {
-    const id = await seedIdentity();
     const config: IdentityProofingConfig = {
       subjectHashSecret: "test-subject-hash-secret-that-is-long-enough",
       didWebDomain: "identity.example.org",
@@ -208,17 +207,19 @@ describe("identity registry service", () => {
         },
       },
     };
+    await registerProofedIdentity(db, config, {
+      proof: "initial-provider-proof",
+      wallet: wallet(1),
+      now: 1_800_000_000,
+    });
+    const identity = await one<{ id: number }>(db, "SELECT id FROM identity_subjects WHERE issuer = ?", ["https://proofing.example.org"]);
     for (const status of ["rejected", "suspended", "revoked"] as const) {
-      await exec(db,
-        "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, credential_ref, evidence_ref, created_at, updated_at) VALUES (?, 'arbiter', ?, 'https://proofing.example.org', 'old-credential', 'vault/old', 1800000000, 1800000000)",
-        [id, status],
-      );
+      await exec(db, "UPDATE identity_role_credentials SET status = ?, updated_at = 1800000000 WHERE identity_id = ? AND role = 'arbiter'", [status, identity!.id]);
       await expect(registerProofedIdentity(db, config, {
         proof: "fresh-provider-proof",
         wallet: wallet(1),
         now: 1_800_000_100,
       })).rejects.toMatchObject({ code: "NOT_VERIFIED" });
-      await exec(db, "DELETE FROM identity_role_credentials WHERE identity_id = ? AND role = 'arbiter'", [id]);
     }
   });
 
