@@ -432,15 +432,21 @@ export async function registerProofedIdentity(
 
     let queuedRoles = 0;
     for (const claim of verified.roles ?? []) {
-      const existing = await one<{ id: number }>(
+      const existing = await one<{ id: number; status: RoleStatus }>(
         connection,
-        `SELECT id FROM identity_role_credentials
+        `SELECT id, status FROM identity_role_credentials
          WHERE identity_id = ? AND role = ?
-           AND (status = 'pending' OR (status = 'approved' AND (expires_at IS NULL OR expires_at > ?)))
-         LIMIT 1 FOR UPDATE`,
-        [identity.id, claim.role, now],
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [identity.id, claim.role],
       );
-      if (existing) continue;
+      if (existing && (existing.status === "pending" || existing.status === "approved")) continue;
+      if (existing && (existing.status === "rejected" || existing.status === "suspended" || existing.status === "revoked")) {
+        throw new IdentityError(
+          `The ${claim.role} credential was previously ${existing.status}; a new provider proof cannot silently reinstate it.`,
+          "NOT_VERIFIED",
+        );
+      }
+      // An expired credential may be replaced only after the provider supplies fresh proof.
       await exec(
         connection,
         `INSERT INTO identity_role_credentials
