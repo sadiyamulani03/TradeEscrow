@@ -18,7 +18,7 @@ import type { DeliveryProvider } from "./providers.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { keccak256, toBytes } from "viem";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
@@ -625,6 +625,99 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       return reply.code(409).send({ error: "Contact could not be registered" });
     }
     return { ok: true };
+  });
+
+  app.post("/api/notifications/contacts/:id/send-code", { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid contact id" });
+    const contact = await one<{ channel: "email" | "sms" | "push"; destination: string; consent_at: number | null }>(
+      db,
+      "SELECT channel, destination, consent_at FROM notification_contacts WHERE id = ? AND wallet_address = ?",
+      [id.data, user.toLowerCase()],
+    );
+    if (!contact) return reply.code(404).send({ error: "Contact not found" });
+    if (contact.channel === "push") return reply.code(501).send({ error: "Browser push verification is not configured. Email and SMS verification are available." });
+    if (contact.consent_at === null) return reply.code(403).send({ error: "Record notification consent before requesting a verification code" });
+    if (contact.channel === "email" && !notificationSetup?.sendEmail) return reply.code(503).send({ error: "Email verification delivery is not configured" });
+    if (contact.channel === "sms" && !notificationSetup?.sms) return reply.code(503).send({ error: "SMS verification delivery is not configured" });
+
+    const wallet = user.toLowerCase();
+    const now = Math.floor(Date.now() / 1000);
+    const existing = await one<{ created_at: number }>(
+      db,
+      "SELECT created_at FROM notification_contact_verifications WHERE wallet_address = ? AND channel = ? AND destination = ?",
+      [wallet, contact.channel, contact.destination],
+    );
+    if (existing && Number(existing.created_at) > now - 60) {
+      return reply.code(429).send({ error: "Wait at least 60 seconds before requesting another code" });
+    }
+    const code = String(randomInt(100000, 1000000));
+    const codeHash = createHmac("sha256", cfg.jwtSecret)
+      .update([wallet, contact.channel, contact.destination, code].join("\0"))
+      .digest("hex");
+    await exec(
+      db,
+      `INSERT INTO notification_contact_verifications (wallet_address, channel, destination, code_hash, expires_at, attempts, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?)
+       ON DUPLICATE KEY UPDATE code_hash = VALUES(code_hash), expires_at = VALUES(expires_at), attempts = 0, created_at = VALUES(created_at)`,
+      [wallet, contact.channel, contact.destination, codeHash, now + 600, now],
+    );
+    try {
+      if (contact.channel === "email") {
+        await notificationSetup!.sendEmail!(contact.destination, code);
+      } else {
+        await notificationSetup!.sms!.send({
+          to: contact.destination,
+          title: "TradeEscrow verification",
+          body: `Your TradeEscrow verification code is ${code}. It expires in 10 minutes.`,
+        });
+      }
+    } catch (error) {
+      await exec(db, "DELETE FROM notification_contact_verifications WHERE wallet_address = ? AND channel = ? AND destination = ?", [wallet, contact.channel, contact.destination]);
+      req.log.error({ err: error }, "notification contact verification delivery failed");
+      return reply.code(502).send({ error: "The verification code could not be delivered. Check the provider configuration and try again." });
+    }
+    return { ok: true, expiresIn: 600, resendAfter: 60 };
+  });
+
+  app.post("/api/notifications/contacts/:id/verify-code", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id);
+    const body = z.object({ code: z.string().regex(/^\d{6}$/) }).safeParse(req.body);
+    if (!id.success || !body.success) return reply.code(400).send({ error: "A valid contact id and six-digit code are required" });
+    const wallet = user.toLowerCase();
+    const contact = await one<{ channel: "email" | "sms" | "push"; destination: string; consent_at: number | null }>(
+      db,
+      "SELECT channel, destination, consent_at FROM notification_contacts WHERE id = ? AND wallet_address = ?",
+      [id.data, wallet],
+    );
+    if (!contact) return reply.code(404).send({ error: "Contact not found" });
+    if (contact.channel === "push") return reply.code(400).send({ error: "Push contact verification is not available" });
+    if (contact.consent_at === null) return reply.code(403).send({ error: "Notification consent is required" });
+    const challenge = await one<{ code_hash: string; expires_at: number; attempts: number }>(
+      db,
+      "SELECT code_hash, expires_at, attempts FROM notification_contact_verifications WHERE wallet_address = ? AND channel = ? AND destination = ?",
+      [wallet, contact.channel, contact.destination],
+    );
+    if (!challenge) return reply.code(404).send({ error: "Request a verification code first" });
+    const now = Math.floor(Date.now() / 1000);
+    if (Number(challenge.expires_at) < now) {
+      await exec(db, "DELETE FROM notification_contact_verifications WHERE wallet_address = ? AND channel = ? AND destination = ?", [wallet, contact.channel, contact.destination]);
+      return reply.code(410).send({ error: "Verification code expired. Request a new one." });
+    }
+    if (Number(challenge.attempts) >= 5) return reply.code(429).send({ error: "Too many incorrect attempts. Request a new code later." });
+    const expected = Buffer.from(challenge.code_hash, "hex");
+    const actual = Buffer.from(createHmac("sha256", cfg.jwtSecret).update([wallet, contact.channel, contact.destination, body.data.code].join("\0")).digest("hex"), "hex");
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      await exec(db, "UPDATE notification_contact_verifications SET attempts = attempts + 1 WHERE wallet_address = ? AND channel = ? AND destination = ?", [wallet, contact.channel, contact.destination]);
+      return reply.code(400).send({ error: "Incorrect verification code" });
+    }
+    await exec(db, "UPDATE notification_contacts SET verified_at = ?, enabled = TRUE, updated_at = ? WHERE id = ? AND wallet_address = ?", [now, now, id.data, wallet]);
+    await exec(db, "DELETE FROM notification_contact_verifications WHERE wallet_address = ? AND channel = ? AND destination = ?", [wallet, contact.channel, contact.destination]);
+    return { ok: true, verifiedAt: now };
   });
 
   app.get("/api/notifications/contacts", async (req, reply) => {
