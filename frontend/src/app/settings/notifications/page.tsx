@@ -16,6 +16,7 @@ export default function NotificationSettingsPage() {
   const [registering, setRegistering] = useState(false);
   const [consent, setConsent] = useState(false);
   const [message, setMessage] = useState("");
+  const [codes, setCodes] = useState<Record<number, string>>({});
   const [pushSupported, setPushSupported] = useState<boolean | null>(null);
   const contacts = useQuery({ queryKey: ["notification-contacts", address], enabled: !!address, queryFn: () => api<Contacts>("/api/notifications/contacts") });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["notification-contacts", address] });
@@ -41,6 +42,20 @@ export default function NotificationSettingsPage() {
     onSuccess: () => { refresh(); setMessage("Contact registered and consent recorded."); setRegistering(false); },
     onError: (error: Error) => { setRegistering(false); setMessage(error.message); },
   });
+  const sendCode = useMutation({
+    mutationFn: (contactId: number) => api<{ ok: boolean; expiresIn: number; resendAfter: number }>(`/api/notifications/contacts/${contactId}/send-code`, { method: "POST" }),
+    onSuccess: () => setMessage("Verification code sent. Check your email or SMS."),
+    onError: (error: Error) => setMessage(error.message),
+  });
+  const verifyCode = useMutation({
+    mutationFn: ({ contactId, code }: { contactId: number; code: string }) => api<{ ok: boolean; verifiedAt: number }>(`/api/notifications/contacts/${contactId}/verify-code`, { method: "POST", body: JSON.stringify({ code }) }),
+    onSuccess: (_result, variables) => {
+      setCodes((old) => ({ ...old, [variables.contactId]: "" }));
+      setMessage("Contact verified. External notifications are now available for this channel.");
+      refresh();
+    },
+    onError: (error: Error) => setMessage(error.message),
+  });
   const preference = useMutation({
     mutationFn: ({ contactId, enabled }: { contactId: number; enabled: boolean }) => api(`/api/notifications/contacts/${contactId}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
     onSuccess: refresh,
@@ -58,7 +73,7 @@ export default function NotificationSettingsPage() {
     <section className="card glass space-y-4 p-5">
       <h2 className="heading text-xl">Add a notification channel</h2>
       <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
-        <label className="space-y-1 text-sm"><span className="text-steel">Channel</span><select className="field" value={channel} onChange={(e) => { setChannel(e.target.value as "email" | "sms" | "push"); setRegistering(false); setConsent(false); setMessage(""); }}><option value="email">Email</option><option value="sms">SMS</option>{pushSupported && <option value="push">Browser push</option>}</select></label>
+        <label className="space-y-1 text-sm"><span className="text-steel">Channel</span><select className="field" value={channel} onChange={(e) => { setChannel(e.target.value as "email" | "sms" | "push"); setRegistering(false); setConsent(false); setMessage(""); }}><option value="email">Email</option><option value="sms">SMS</option><option value="push" disabled>Browser push (provider setup required)</option></select></label>
         {channel === "push" ? (
           <label className="space-y-1 text-sm"><span className="text-steel">Push subscription</span><p className="text-xs text-steel mt-1">Subscribes this browser to deal notifications. Push requires a VAPID public key configured on the frontend.</p></label>
         ) : (
@@ -72,7 +87,18 @@ export default function NotificationSettingsPage() {
     </section>
     <section className="card glass space-y-4 p-5">
       <div><h2 className="heading text-xl">Your verified channels</h2><p className="mt-1 text-sm text-steel">Only verified and consented channels receive external notifications. Contact verification must be completed before a channel can be enabled for delivery.</p></div>
-      {contacts.isLoading ? <p className="text-sm text-steel">Loading channels…</p> : contacts.isError ? <p role="alert" className="text-sm text-port">Could not load notification settings.</p> : contacts.data?.contacts.length ? <ul className="divide-y divide-line">{contacts.data.contacts.map((contact) => <li key={contact.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{contact.channel.toUpperCase()} <span className="font-normal text-steel">· {contact.destination.length > 40 ? contact.destination.slice(0, 20) + "…" + contact.destination.slice(-20) : contact.destination}</span></p><p className="mt-1 text-xs text-steel">{contact.verifiedAt ? "Verified" : contact.consentAt ? "Consent recorded · verification pending" : "Consent not recorded"}</p></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-teal" checked={contact.enabled} disabled={!contact.verifiedAt || !contact.consentAt || preference.isPending} onChange={(e) => preference.mutate({ contactId: contact.id, enabled: e.target.checked })} />Enabled</label></li>)}</ul> : <p className="text-sm text-steel">No verified notification channels yet.</p>}
+      {contacts.isLoading ? <p className="text-sm text-steel">Loading channels…</p> : contacts.isError ? <p role="alert" className="text-sm text-port">Could not load notification settings.</p> : contacts.data?.contacts.length ? <ul className="divide-y divide-line">{contacts.data.contacts.map((contact) => <li key={contact.id} className="space-y-3 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="font-semibold">{contact.channel.toUpperCase()} <span className="font-normal text-steel">· {contact.destination.length > 40 ? contact.destination.slice(0, 20) + "…" + contact.destination.slice(-20) : contact.destination}</span></p><p className="mt-1 text-xs text-steel">{contact.verifiedAt ? "Verified" : contact.consentAt ? "Consent recorded · verification pending" : "Consent not recorded"}</p></div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-teal" checked={contact.enabled} disabled={!contact.verifiedAt || !contact.consentAt || preference.isPending} onChange={(e) => preference.mutate({ contactId: contact.id, enabled: e.target.checked })} />Enabled</label>
+        </div>
+        {!contact.verifiedAt && contact.channel !== "push" && <div className="flex flex-wrap items-center gap-2">
+          <button className="btn btn-ghost text-xs" disabled={!contact.consentAt || sendCode.isPending} onClick={() => sendCode.mutate(contact.id)}>{sendCode.isPending ? "Sending…" : "Send verification code"}</button>
+          <input className="field max-w-36" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={codes[contact.id] ?? ""} onChange={(event) => setCodes((old) => ({ ...old, [contact.id]: event.target.value.replace(/\\D/g, "").slice(0, 6) }))} aria-label={`Verification code for ${contact.channel}`} />
+          <button className="btn btn-primary text-xs" disabled={(codes[contact.id] ?? "").length !== 6 || verifyCode.isPending} onClick={() => verifyCode.mutate({ contactId: contact.id, code: codes[contact.id]! })}>Verify</button>
+        </div>}
+        {contact.channel === "push" && <p className="text-xs text-steel">Browser push delivery is not configured yet. This channel cannot be enabled.</p>}
+      </li>)}</ul> : <p className="text-sm text-steel">No notification channels yet.</p>}
     </section>
     <p className="text-xs text-steel">In-app notifications remain available from the bell in the navigation bar regardless of external channel settings.</p>
   </div>;
