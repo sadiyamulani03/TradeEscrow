@@ -42,7 +42,7 @@ export default function IdentityPage() {
     queryKey: ["identity", address],
     enabled: !!address,
     retry: false,
-    queryFn: async () => (await api<{ identity: Identity }>("/api/identity/me")).identity,
+    queryFn: () => api<{ identity: Identity; didDocumentUrl: string | null }>("/api/identity/me"),
   });
   const reviews = useQuery({
     queryKey: ["identity-reviews", address],
@@ -130,21 +130,21 @@ export default function IdentityPage() {
     <section className="card glass space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="heading text-xl">Your identity</h2>
-        <span className="rounded-full border border-line px-3 py-1 text-xs">{identity.isLoading ? "Loading…" : identity.data?.status ?? (isMissing ? "Not registered" : "Unavailable")}</span>
+        <span className="rounded-full border border-line px-3 py-1 text-xs">{identity.isLoading ? "Loading…" : identity.data?.identity.status ?? (isMissing ? "Not registered" : "Unavailable")}</span>
       </div>
-      {identity.data ? <>
-        <div><p className="text-xs text-steel">Provider-derived DID identifier</p><p className="hash mt-1 break-all text-sm">{identity.data.did}</p><p className="mt-1 text-xs text-steel">DID document resolution must be enabled on the configured did:web domain before this identifier is publicly resolvable.</p></div>
+      {identity.data?.identity ? <>
+        <div><p className="text-xs text-steel">Provider-derived DID identifier</p><p className="hash mt-1 break-all text-sm">{identity.data.identity.did}</p><p className="mt-1 text-xs text-steel">Public DID document: {identity.data.didDocumentUrl ? <a className="underline" href={identity.data.didDocumentUrl} target="_blank" rel="noreferrer">Resolve DID document</a> : "not configured"}.</p></div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Created</p><p className="mt-1 font-medium">{date(identity.data.createdAt)}</p></div>
-          <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Verified</p><p className="mt-1 font-medium">{date(identity.data.verifiedAt)}</p></div>
+          <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Created</p><p className="mt-1 font-medium">{date(identity.data.identity.createdAt)}</p></div>
+          <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Verified</p><p className="mt-1 font-medium">{date(identity.data.identity.verifiedAt)}</p></div>
         </div>
-        <div><h3 className="font-semibold">Linked wallets</h3><ul className="mt-2 space-y-2">{identity.data.wallets.map((wallet) => <li key={wallet.address} className="rounded-card bg-sheet p-3"><p className="hash break-all text-sm">{wallet.address}</p><p className="mt-1 text-xs text-steel">Linked {date(wallet.linkedAt)}</p></li>)}</ul></div>
+        <div><h3 className="font-semibold">Linked wallets</h3><ul className="mt-2 space-y-2">{identity.data.identity.wallets.map((wallet) => <li key={wallet.address} className="rounded-card bg-sheet p-3"><p className="hash break-all text-sm">{wallet.address}</p><p className="mt-1 text-xs text-steel">Linked {date(wallet.linkedAt)}</p></li>)}</ul></div>
         <div className="rounded-card border border-line p-4">
           <h3 className="font-semibold">Link another wallet</h3>
           <p className="mt-1 text-sm text-steel">Keep your current verified wallet signed in to TradeEscrow. Switch your wallet connection to the new wallet, then sign the one-time SIWE message below. The backend verifies that signature and prevents a wallet from belonging to two identities.</p>
-          <button className="btn btn-ghost mt-3" disabled={linkingWallet || !address || identity.data.wallets.some((wallet) => wallet.address.toLowerCase() === address.toLowerCase())} onClick={linkCurrentWallet}>{linkingWallet ? "Waiting for wallet signature…" : "Link currently connected wallet"}</button>
+          <button className="btn btn-ghost mt-3" disabled={linkingWallet || !address || identity.data.identity.wallets.some((wallet) => wallet.address.toLowerCase() === address.toLowerCase())} onClick={linkCurrentWallet}>{linkingWallet ? "Waiting for wallet signature…" : "Link currently connected wallet"}</button>
         </div>
-        <div><h3 className="font-semibold">Role credentials</h3>{identity.data.roles.length ? <ul className="mt-2 grid gap-2 sm:grid-cols-3">{identity.data.roles.map((role, index) => <li key={role.role + role.status + index} className="rounded-card border border-line p-3"><p className="font-semibold capitalize">{role.role}</p><p className="mt-1 text-sm text-steel">{role.status}</p><p className="mt-1 text-xs text-steel">Expires {date(role.expiresAt)}</p></li>)}</ul> : <p className="mt-2 text-sm text-steel">No role credentials have been issued by the proofing provider.</p>}</div>
+        <div><h3 className="font-semibold">Role credentials</h3>{identity.data.identity.roles.length ? <ul className="mt-2 grid gap-2 sm:grid-cols-3">{identity.data.identity.roles.map((role, index) => <li key={role.role + role.status + index} className="rounded-card border border-line p-3"><p className="font-semibold capitalize">{role.role}</p><p className="mt-1 text-sm text-steel">{role.status}</p><p className="mt-1 text-xs text-steel">Expires {date(role.expiresAt)}</p></li>)}</ul> : <p className="mt-2 text-sm text-steel">No role credentials have been issued by the proofing provider.</p>}</div>
       </> : identity.isLoading ? <p className="text-sm text-steel">Loading identity record…</p> : isMissing ? <p className="text-sm text-steel">No identity is linked to this wallet yet. Complete trusted identity proofing below to create one. You cannot choose or invent your own DID.</p> : <p role="alert" className="text-sm text-port">{identity.error?.message ?? "Could not load identity."}</p>}
     </section>
 
