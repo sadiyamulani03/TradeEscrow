@@ -133,7 +133,7 @@ export default function IdentityPage() {
         <span className="rounded-full border border-line px-3 py-1 text-xs">{identity.isLoading ? "Loading…" : identity.data?.status ?? (isMissing ? "Not registered" : "Unavailable")}</span>
       </div>
       {identity.data ? <>
-        <div><p className="text-xs text-steel">Decentralized identifier</p><p className="hash mt-1 break-all text-sm">{identity.data.did}</p></div>
+        <div><p className="text-xs text-steel">Provider-derived DID identifier</p><p className="hash mt-1 break-all text-sm">{identity.data.did}</p><p className="mt-1 text-xs text-steel">DID document resolution must be enabled on the configured did:web domain before this identifier is publicly resolvable.</p></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Created</p><p className="mt-1 font-medium">{date(identity.data.createdAt)}</p></div>
           <div className="rounded-card bg-sheet p-3"><p className="text-xs text-steel">Verified</p><p className="mt-1 font-medium">{date(identity.data.verifiedAt)}</p></div>
