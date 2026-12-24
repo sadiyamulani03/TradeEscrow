@@ -768,7 +768,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       try {
         const onchain = await client.readContract({
           address: cfg.traceabilityAnchorAddress,
-          abi: traceabilityAbi as Abi,
+          abi: traceabilityAbi.abi as Abi,
           functionName: "getProduct",
           args: [keccak256(toBytes(product.id))],
         }) as { latestHash: Hex; checkpointCount: bigint; exists: boolean };
