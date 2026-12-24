@@ -57,7 +57,7 @@ export default function NewDealPage() {
   });
 
   useEffect(() => {
-    if (selection.data?.kind === "opened") router.replace(`/deals/v2/${selection.data.dealId}`);
+    if (selection.data?.kind === "opened") router.replace(`/deals/assigned/${selection.data.dealId}`);
     if (selection.data?.kind === "failed") { setRequest(null); setSelectionFailed(true); }
   }, [selection.data, router]);
   if (!mounted) return null;
