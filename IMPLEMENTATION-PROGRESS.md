@@ -24,11 +24,11 @@
 ### Notifications
 - Durable email/SMS/FCM delivery queue with verified, consented, enabled contacts, idempotent delivery rows, bounded retries and recovery of stale sending claims.
 - Email/SMS contact OTP verification, explicit consent and per-channel preferences; notification settings page added.
-- Resend, MSG91 Flow and Firebase Cloud Messaging HTTP v1 provider adapters are present. Push token registration API exists, but browser FCM permission/service-worker setup is still outstanding.
+- Resend and MSG91 adapters support expiring, HMAC-protected email/SMS verification codes. Firebase Cloud Messaging HTTP v1 adapter remains available for FCM tokens, but browser push subscription is deliberately disabled until a compatible Firebase Messaging/Web Push integration is configured.
 
 ## Release blockers / external dependencies
 
-- Trusted identity-proofing provider onboarding and API credentials are not available. The identity endpoint remains fail-closed; no DID should be issued based only on wallet-supplied claims. One-human/one-DID depends on a provider's stable deduplicated subject identifier.
+- A generic HTTPS identity-proofing gateway adapter, wallet-bound proof validation and environment configuration are implemented. Trusted provider/gateway onboarding and API credentials are still unavailable, so the endpoint remains fail-closed. One-human/one-DID depends on the configured provider returning a stable, deduplicated subject identifier and enforcing duplicate-person checks.
 - V2 is not deployed. It requires a funded Chainlink VRF v2.5 subscription, the selector added as a consumer, reviewer wallet setup, verified DID/role records, an arbiter pool, and the exact V2 escrow deployment block/address in backend and frontend configuration.
 - The revised traceability contract requires deployment with `LEGACY_ESCROW` set if V1 deals should also use the anchor. Configure `TRACEABILITY_ANCHOR_ADDRESS` in the backend and `NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS` in the frontend.
 - Local dependency installation, backend/frontend typechecks and builds, all test suites, Foundry compilation and tests, MySQL migrations and both indexers have been run against a local Anvil chain and MySQL 8 and pass (see docs/FINAL-VERIFICATION-REPORT.md). End-to-end tests against Polygon Amoy have not been run and require a live RPC and funded accounts.
