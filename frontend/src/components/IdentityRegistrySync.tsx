@@ -216,12 +216,12 @@ export function IdentityRegistrySync() {
       </div>
       {walletLink.isLoading ? <p className="text-xs text-steel">Checking wallet registry status…</p>
         : walletLink.isError ? <p role="alert" className="text-xs text-port">{walletLink.error.message}</p>
-        : walletLink.data?.pendingDidHash !== `0x${"0".repeat(64)}` ? <>
+        : walletLink.data && walletLink.data.pendingDidHash !== `0x${"0".repeat(64)}` ? <>
           <p className="break-all text-xs text-steel">Pending DID hash: {walletLink.data?.pendingDidHash}</p>
           <button className="btn btn-primary" disabled={isPending || acceptWalletLink.isPending || chainId !== CHAIN_ID} onClick={() => acceptWalletLink.mutate()}>
             {acceptWalletLink.isPending ? "Confirm acceptance in wallet…" : "Accept wallet link"}
           </button>
-        </> : walletLink.data?.didHash !== `0x${"0".repeat(64)}` ? <>
+        </> : walletLink.data && walletLink.data.didHash !== `0x${"0".repeat(64)}` ? <>
           <p className="break-all text-xs text-steel">This wallet is registered to DID hash {walletLink.data?.didHash}.</p>
           <label className="block text-sm">Destination wallet address
             <input className="field mt-1" value={targetWallet} onChange={(event) => setTargetWallet(event.target.value)} placeholder="0x…" />
