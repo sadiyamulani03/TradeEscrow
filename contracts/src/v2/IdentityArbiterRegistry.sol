@@ -112,6 +112,7 @@ contract IdentityArbiterRegistry {
         onlyReviewer
     {
         if (walletDid[wallet] == bytes32(0) || role == bytes32(0)) revert InvalidInput();
+        if (_isSameReviewerIdentity(msg.sender, wallet)) revert Unauthorized();
         if (approved && (proofHash == bytes32(0) || expiresAt <= block.timestamp)) revert InvalidInput();
         RoleStatus status = approved ? RoleStatus.Approved : RoleStatus.Rejected;
         roleCredentials[walletDid[wallet]][role] = RoleCredential(status, proofHash, approved ? expiresAt : 0);
@@ -120,6 +121,7 @@ contract IdentityArbiterRegistry {
 
     /// @notice Permanently revoke a previously approved or suspended role credential.
     function revokeRole(address wallet, bytes32 role) external onlyReviewer {
+        if (_isSameReviewerIdentity(msg.sender, wallet)) revert Unauthorized();
         bytes32 didHash = walletDid[wallet];
         if (didHash == bytes32(0) || role == bytes32(0)) revert InvalidInput();
         RoleCredential storage c = roleCredentials[didHash][role];
@@ -129,6 +131,7 @@ contract IdentityArbiterRegistry {
     }
 
     function suspendRole(address wallet, bytes32 role) external onlyReviewer {
+        if (_isSameReviewerIdentity(msg.sender, wallet)) revert Unauthorized();
         RoleCredential storage c = roleCredentials[walletDid[wallet]][role];
         if (c.status != RoleStatus.Approved) revert InvalidInput();
         c.status = RoleStatus.Suspended;
@@ -241,6 +244,12 @@ contract IdentityArbiterRegistry {
         ) return false;
         for (uint256 i = 0; i < requiredSkills.length; ++i) if (!expertise[arbiter][requiredSkills[i]]) return false;
         return true;
+    }
+
+    function _isSameReviewerIdentity(address reviewer, address subjectWallet) internal view returns (bool) {
+        if (reviewer == subjectWallet) return true;
+        bytes32 reviewerDid = walletDid[reviewer];
+        return reviewerDid != bytes32(0) && reviewerDid == walletDid[subjectWallet];
     }
 
     function _sameIdentity(address a, address b) internal view returns (bool) {
