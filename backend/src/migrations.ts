@@ -318,6 +318,14 @@ export const MIGRATIONS: Migration[] = [
 ) ${OPTS}`,
     ],
   },
+  {
+    id: 8,
+    name: "notification_contract_address",
+    statements: [
+      // Keep notification links associated with the escrow contract that emitted the event.
+      `ALTER TABLE in_app_notifications ADD COLUMN contract_address CHAR(42) NULL`,
+    ],
+  },
 ];
 
 /** Run pending migrations. A MySQL named lock makes this safe if several instances boot at once. */
