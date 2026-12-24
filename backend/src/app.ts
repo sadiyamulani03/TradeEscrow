@@ -715,7 +715,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const expected = Buffer.from(challenge.code_hash, "hex");
     const actual = Buffer.from(createHmac("sha256", cfg.jwtSecret).update([wallet, contact.channel, contact.destination, body.data.code].join("\0")).digest("hex"), "hex");
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      await exec(db, "UPDATE notification_contact_verifications SET attempts = attempts + 1 WHERE wallet_address = ? AND channel = ? AND destination = ?", [wallet, contact.channel, contact.destination]);
+      const attempt = await exec(db, "UPDATE notification_contact_verifications SET attempts = attempts + 1 WHERE wallet_address = ? AND channel = ? AND destination = ? AND attempts < 5", [wallet, contact.channel, contact.destination]);
+      if (attempt.affectedRows !== 1) return reply.code(429).send({ error: "Too many incorrect attempts. Request a new code later." });
       return reply.code(400).send({ error: "Incorrect verification code" });
     }
     await exec(db, "UPDATE notification_contacts SET verified_at = ?, enabled = TRUE, updated_at = ? WHERE id = ? AND wallet_address = ?", [now, now, id.data, wallet]);
