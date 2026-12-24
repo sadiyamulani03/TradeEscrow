@@ -662,7 +662,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.post("/api/deals/:dealId/products", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
     const user = await currentUser(req);
     if (!user) return reply.code(401).send({ error: "Not signed in" });
-    const id = dealIdSchema.safeParse((req.params as { id: string }).id);
+    const id = dealIdSchema.safeParse((req.params as { dealId: string }).dealId);
     if (!id.success) return reply.code(400).send({ error: "Invalid deal id" });
     const body = ProductBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Invalid product", details: body.error.flatten().fieldErrors });
