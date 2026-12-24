@@ -43,9 +43,15 @@ contract DeployV2 is Script {
         console2.log("token:", token);
 
         selector.setEscrowRequester(address(escrow));
+        address registryOwner = vm.envOr("REGISTRY_OWNER", deployer);
+        if (registryOwner != deployer) registry.transferOwnership(registryOwner);
+        address traceabilityOwner = vm.envOr("TRACEABILITY_OWNER", deployer);
         address legacyEscrow = vm.envOr("LEGACY_ESCROW", address(0));
         TraceabilityAnchor traceability = deployAnchor(legacyEscrow, address(escrow));
+        if (traceabilityOwner != deployer) traceability.transferOwnership(traceabilityOwner);
         console2.log("traceability:", address(traceability));
+        console2.log("registryOwner:", registry.owner());
+        console2.log("traceabilityOwner:", traceability.owner());
 
         vm.stopBroadcast();
 
