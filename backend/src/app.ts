@@ -805,7 +805,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   app.get("/api/track/:token", async (req, reply) => {
     const token = (req.params as { token: string }).token;
-    if (!/^[a-f0-9]{48}$/.test(token)) return reply.code(400).send({ error: "Invalid tracking token" });
+    if (!/^[a-f0-9]{64}$/.test(token)) return reply.code(400).send({ error: "Invalid tracking token" });
 
     const product = await one<{ id: string; deal_id: string; tracking_token: string; exporter: string; importer: string; name: string; description: string | null; quantity: string; unit: string; origin_country: string | null; latest_hash: string | null; checkpoint_count: string; registered: number; created_at: string }>(
       db, "SELECT * FROM products WHERE tracking_token = ?", [token],
