@@ -122,6 +122,22 @@ describe("identity registry service", () => {
     expect(audit).toMatchObject({ reviewer_wallet: wallet(9), from_status: "pending", to_status: "approved", reason: "Provider evidence independently checked." });
   });
 
+  it("does not allow a reviewer to extend a provider-issued role expiry", async () => {
+    const id = await seedIdentity();
+    const created = await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, expires_at, created_at, updated_at) VALUES (?, 'arbiter', 'pending', 'proofing-provider', 1850000000, 1800000000, 1800000000)",
+      [id],
+    );
+    await expect(reviewRoleCredential(db, {
+      credentialId: Number(created.insertId),
+      reviewerWallet: wallet(9),
+      decision: "approved",
+      reason: "Provider evidence independently checked.",
+      expiresAt: 1900000000,
+      now: 1800000100,
+    })).rejects.toMatchObject({ code: "INVALID_REVIEW" });
+  });
+
   it("prevents a person from reviewing their own role credential", async () => {
     const id = await seedIdentity();
     const created = await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'arbiter', 'pending', 'proofing-provider', 1800000000, 1800000000)", [id]);
