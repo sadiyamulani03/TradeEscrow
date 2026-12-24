@@ -5,7 +5,7 @@ import rateLimit from "@fastify/rate-limit";
 import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
 import { z } from "zod";
-import type { PublicClient, Abi } from "viem";
+import type { PublicClient, Abi, Hex } from "viem";
 import type { Config } from "./config.js";
 import { exec, one, parseJson, rows, type Pool } from "./db.js";
 import type { Indexer } from "./indexer.js";
