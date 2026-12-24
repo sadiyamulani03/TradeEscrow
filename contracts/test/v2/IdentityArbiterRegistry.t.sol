@@ -25,6 +25,8 @@ contract IdentityArbiterRegistryTest is Test {
         vm.prank(reviewer);
         registry.transferOwnership(governance);
         assertEq(registry.owner(), governance);
+        assertFalse(registry.reviewers(reviewer));
+        assertTrue(registry.reviewers(governance));
 
         vm.prank(reviewer);
         vm.expectRevert(IdentityArbiterRegistry.Unauthorized.selector);
