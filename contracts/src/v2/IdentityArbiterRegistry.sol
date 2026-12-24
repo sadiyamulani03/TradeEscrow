@@ -38,6 +38,7 @@ contract IdentityArbiterRegistry {
     mapping(address => mapping(bytes32 => bool)) public expertise;
     mapping(address => bytes32[]) private _arbiterSkills;
     mapping(address => mapping(address => bool)) public conflicts;
+    mapping(address => mapping(bytes32 => bool)) public identityConflicts;
     address[] private _arbiterWallets;
     mapping(address => bool) private _knownArbiter;
     mapping(bytes32 => address) public didArbiterWallet;
@@ -179,8 +180,12 @@ contract IdentityArbiterRegistry {
     }
 
     function setConflict(address arbiter, address party, bool conflicted) external onlyReviewer {
-        if (!_hasApprovedRole(arbiter, keccak256("arbiter")) || party == address(0)) revert Unauthorized();
+        bytes32 partyDid = walletDid[party];
+        if (!_hasApprovedRole(arbiter, keccak256("arbiter")) || party == address(0) || partyDid == bytes32(0)) {
+            revert Unauthorized();
+        }
         conflicts[arbiter][party] = conflicted;
+        identityConflicts[arbiter][partyDid] = conflicted;
         emit ConflictUpdated(arbiter, party, conflicted);
     }
 
@@ -268,6 +273,7 @@ contract IdentityArbiterRegistry {
         if (
             arbiter == exporter || arbiter == importer || _sameIdentity(arbiter, exporter)
                 || _sameIdentity(arbiter, importer) || conflicts[arbiter][exporter] || conflicts[arbiter][importer]
+                || identityConflicts[arbiter][walletDid[exporter]] || identityConflicts[arbiter][walletDid[importer]]
         ) return false;
         for (uint256 i = 0; i < requiredSkills.length; ++i) if (!expertise[arbiter][requiredSkills[i]]) return false;
         return true;
