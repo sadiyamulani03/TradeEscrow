@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { exec, one, type Pool } from "../src/db.js";
-import { getIdentityForWallet, linkVerifiedWallet, registerProofedIdentity, reviewRoleCredential } from "../src/identity.js";
+import { getIdentityForWallet, linkVerifiedWallet, listApprovedRoleRegistryEntries, registerProofedIdentity, reviewRoleCredential } from "../src/identity.js";
 import type { IdentityProofingConfig } from "../src/identity-provider.js";
 import { createTestDb } from "./helpers.js";
 
@@ -79,6 +79,35 @@ describe("identity registry service", () => {
     await expect(linkVerifiedWallet(db, wallet(1), "not-an-address")).rejects.toMatchObject({ code: "INVALID_WALLET" });
     await expect(linkVerifiedWallet(db, wallet(1), wallet(1))).rejects.toMatchObject({ code: "INVALID_WALLET" });
   });
+  it("returns only the latest active approved role as a privacy-preserving on-chain commitment", async () => {
+    const id = await seedIdentity();
+    await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, credential_ref, evidence_ref, expires_at, created_at, updated_at) VALUES (?, 'exporter', 'approved', 'issuer-a', 'credential-a', 'vault/ref-a', 1900000000, 1800000000, 1800000000)",
+      [id],
+    );
+    await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, credential_ref, evidence_ref, expires_at, created_at, updated_at) VALUES (?, 'importer', 'approved', 'issuer-a', 'credential-b', 'vault/ref-b', 1900000000, 1800000000, 1800000000)",
+      [id],
+    );
+    // A newer pending application supersedes an older approval for the same role.
+    await exec(db,
+      "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'exporter', 'pending', 'issuer-a', 1800000010, 1800000010)",
+      [id],
+    );
+
+    const entries = await listApprovedRoleRegistryEntries(db, 1800000100);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      did: expect.stringMatching(/^did:web:/),
+      wallet: wallet(1),
+      role: "importer",
+      expiresAt: 1900000000,
+      proofHash: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+    });
+    expect(JSON.stringify(entries)).not.toContain("vault/ref-b");
+    expect(JSON.stringify(entries)).not.toContain("credential-b");
+  });
+
   it("allows an independent reviewer to approve a pending role and records an audit event", async () => {
     const id = await seedIdentity();
     const created = await exec(db, "INSERT INTO identity_role_credentials (identity_id, role, status, issuer, created_at, updated_at) VALUES (?, 'exporter', 'pending', 'proofing-provider', 1800000000, 1800000000)", [id]);
