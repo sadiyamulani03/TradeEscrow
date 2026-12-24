@@ -36,6 +36,7 @@ contract IdentityArbiterRegistry {
     }
     mapping(address => ArbiterProfile) public arbiterProfiles;
     mapping(address => mapping(bytes32 => bool)) public expertise;
+    mapping(address => bytes32[]) private _arbiterSkills;
     mapping(address => mapping(address => bool)) public conflicts;
     address[] private _arbiterWallets;
     mapping(address => bool) private _knownArbiter;
@@ -117,6 +118,16 @@ contract IdentityArbiterRegistry {
         emit RoleReviewed(wallet, role, status, proofHash, approved ? expiresAt : 0);
     }
 
+    /// @notice Permanently revoke a previously approved or suspended role credential.
+    function revokeRole(address wallet, bytes32 role) external onlyReviewer {
+        bytes32 didHash = walletDid[wallet];
+        if (didHash == bytes32(0) || role == bytes32(0)) revert InvalidInput();
+        RoleCredential storage c = roleCredentials[didHash][role];
+        if (c.status != RoleStatus.Approved && c.status != RoleStatus.Suspended) revert InvalidInput();
+        c.status = RoleStatus.Revoked;
+        emit RoleReviewed(wallet, role, c.status, c.proofHash, c.expiresAt);
+    }
+
     function suspendRole(address wallet, bytes32 role) external onlyReviewer {
         RoleCredential storage c = roleCredentials[walletDid[wallet]][role];
         if (c.status != RoleStatus.Approved) revert InvalidInput();
@@ -138,9 +149,18 @@ contract IdentityArbiterRegistry {
         }
         arbiterProfiles[msg.sender] =
             ArbiterProfile(active, available, capacityLimit, arbiterProfiles[msg.sender].activeCases);
+        // Treat each profile update as a complete skills replacement. Without clearing
+        // prior entries, removed expertise would continue to satisfy deal requirements.
+        bytes32[] storage previousSkills = _arbiterSkills[msg.sender];
+        for (uint256 i = 0; i < previousSkills.length; ++i) {
+            expertise[msg.sender][previousSkills[i]] = false;
+        }
+        delete _arbiterSkills[msg.sender];
         for (uint256 i = 0; i < skills.length; ++i) {
             if (skills[i] == bytes32(0)) revert InvalidInput();
+            for (uint256 j = 0; j < i; ++j) if (skills[j] == skills[i]) revert InvalidInput();
             expertise[msg.sender][skills[i]] = true;
+            _arbiterSkills[msg.sender].push(skills[i]);
         }
         emit ArbiterProfileUpdated(msg.sender, active, available, capacityLimit);
     }
