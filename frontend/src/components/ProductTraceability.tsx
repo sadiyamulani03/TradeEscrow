@@ -108,7 +108,7 @@ function ProductCard({ product, exporter, importer, dealId, dealExporter, dealIm
     if (!trace.data.anchor?.registered) {
       if (!exporter) throw new Error("The exporter must register this product on-chain first.");
       const registered = await anchorTx.run("Register product commitment", { address: TRACEABILITY_ANCHOR, abi: traceabilityAbi, functionName: "registerProduct", args: [productKey, dealId, dealExporter as Address, dealImporter as Address] });
-      if (!registered) return;
+      if (!registered) { await queryClient.invalidateQueries({ queryKey: ["trace", product.id] }); return; }
       count = 0;
       head = zeroHash;
     }
@@ -120,7 +120,7 @@ function ProductCard({ product, exporter, importer, dealId, dealExporter, dealIm
         address: TRACEABILITY_ANCHOR, abi: traceabilityAbi, functionName: "anchorCheckpoint",
         args: [productKey, zeroHash, `0x${initialHash.replace(/^0x/, "")}` as Hex],
       });
-      if (!initialReceipt) return;
+      if (!initialReceipt) { await queryClient.invalidateQueries({ queryKey: ["trace", product.id] }); return; }
       count = 1;
       head = `0x${initialHash.replace(/^0x/, "")}` as Hex;
     }
@@ -139,7 +139,7 @@ function ProductCard({ product, exporter, importer, dealId, dealExporter, dealIm
       const expectedPrevious = checkpoint.previousHash ? `0x${checkpoint.previousHash.replace(/^0x/, "")}`.toLowerCase() : zeroHash;
       if (expectedPrevious !== head.toLowerCase()) throw new Error("The checkpoint chain does not continue from the on-chain hash. Anchoring stopped for safety.");
       const receipt = await anchorTx.run("Anchor product checkpoint", { address: TRACEABILITY_ANCHOR, abi: traceabilityAbi, functionName: "anchorCheckpoint", args: [productKey, head, `0x${checkpoint.checkpointHash.replace(/^0x/, "")}` as Hex] });
-      if (!receipt) return;
+      if (!receipt) { await queryClient.invalidateQueries({ queryKey: ["trace", product.id] }); return; }
       head = `0x${checkpoint.checkpointHash.replace(/^0x/, "")}` as Hex;
     }
     await queryClient.invalidateQueries({ queryKey: ["trace", product.id] });
