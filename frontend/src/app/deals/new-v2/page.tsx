@@ -43,7 +43,7 @@ export default function NewV2DealPage() {
   const wrongChain = isConnected && chainId !== CHAIN.id;
 
   const selection = useQuery({
-    queryKey: ["v2-selection", ESCROW_V2, request?.id, request?.block.toString()],
+    queryKey: ["tradeescrow-selection", ESCROW_V2, request?.id, request?.block.toString()],
     enabled: !!request && !!client && !!ESCROW_V2,
     refetchInterval: 8_000,
     queryFn: async () => {
@@ -61,13 +61,13 @@ export default function NewV2DealPage() {
     if (selection.data?.kind === "failed") { setRequest(null); setSelectionFailed(true); }
   }, [selection.data, router]);
   if (!mounted) return null;
-  if (!ESCROW_V2 || !IDENTITY_ARBITER_REGISTRY || !TRACEABILITY_ANCHOR) return <main className="mx-auto max-w-2xl py-16"><h1 className="display text-3xl">TradeEscrow V2 is not fully configured</h1><p className="mt-3 text-steel">V2 deal creation stays disabled until the V2 escrow, identity/arbiter registry and traceability anchor addresses are configured in the existing frontend deployment.</p></main>;
+  if (!ESCROW_V2 || !IDENTITY_ARBITER_REGISTRY || !TRACEABILITY_ANCHOR) return <main className="mx-auto max-w-2xl py-16"><h1 className="display text-3xl">TradeEscrow is not fully configured</h1><p className="mt-3 text-steel">Deal creation stays disabled until the escrow, identity/arbiter registry and traceability anchor are configured in the existing deployment.</p></main>;
 
   async function submit() {
     if (!address || !amount || errors.length || !client || !ESCROW_V2) return;
     const salt = `0x${Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
     const requiredSkills = skills.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).map((s) => keccak256(toBytes(s)));
-    const receipt = await tx.run("Request V2 escrow and neutral arbiter selection", {
+    const receipt = await tx.run("Request escrow and neutral arbiter selection", {
       address: ESCROW_V2, abi, functionName: "requestDeal",
       args: [importer, amount, deadline, windowS, salt, requiredSkills],
     });
@@ -86,7 +86,7 @@ export default function NewV2DealPage() {
   }
 
   return <main className="mx-auto max-w-3xl space-y-7 fade-up">
-    <header><p className="eyebrow">Version 2 · Neutral assignment</p><h1 className="display mt-2 text-4xl">Create an escrow deal</h1><p className="mt-3 max-w-2xl text-steel">No party chooses the arbiter. TradeEscrow checks the approved identity roles and requests verifiable randomness from Chainlink VRF to select an eligible arbiter.</p></header>
+    <header><p className="eyebrow">Verified identity · Neutral assignment</p><h1 className="display mt-2 text-4xl">Create an escrow deal</h1><p className="mt-3 max-w-2xl text-steel">No party chooses the arbiter. TradeEscrow checks the approved identity roles and requests verifiable randomness from Chainlink VRF to select an eligible arbiter.</p></header>
     <section className="card glass space-y-4 p-5">
       <label className="block text-sm">Importer wallet<input className="field mt-1" value={importer} onChange={(e) => setImporter(e.target.value)} placeholder="0x…" /></label>
       <label className="block text-sm">Escrow amount (mDDSC)<input className="field mt-1" value={amountText} onChange={(e) => setAmountText(e.target.value)} inputMode="decimal" placeholder="100.00" /></label>
@@ -103,7 +103,7 @@ export default function NewV2DealPage() {
     </section>
     {selectionFailed && <section className="card border border-port/30 p-4"><p className="text-sm font-semibold">No deal was created because the selection request was invalidated.</p><p className="mt-1 text-sm text-steel">Check that the arbiter pool still has eligible members and that the deal deadline has not expired, then submit a new request.</p></section>}
     {request && <section className="card border border-primary/30 p-5"><p className="eyebrow">VRF selection pending</p><h2 className="heading mt-2 text-xl">Your request is on-chain</h2><p className="mt-2 text-sm text-steel">Request ID: <span className="hash">{request.id}</span></p><p className="mt-3 text-sm">Waiting for Chainlink VRF to return randomness and the escrow to create the deal. Keep this page open; you can cancel while selection is pending.</p><p className="mt-2 text-xs text-steel">The exporter and importer cannot select, nominate or replace the arbiter.</p>{selection.isError && <p role="alert" className="mt-2 text-sm text-port">Could not check selection status. The on-chain request remains pending; refresh to retry.</p>}<button className="btn btn-ghost mt-4" disabled={tx.busy} onClick={() => void cancel()}>Cancel pending request</button></section>}
-    <p className="text-xs text-steel">This V2 flow requires an approved exporter credential for your wallet, an approved importer credential for the other party, and at least one eligible arbiter in the configured registry.</p>
+    <p className="text-xs text-steel">This This flow requires an approved exporter credential for your wallet, an approved importer credential for the other party, and at least one eligible arbiter in the configured registry.</p>
     <p className="text-xs text-steel">{dur(windowS)} dispute window · Chain {CHAIN.id} · {TOKEN ? "mDDSC token configured" : "token not configured"}</p>
   </main>;
 }
