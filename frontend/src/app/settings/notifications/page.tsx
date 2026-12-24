@@ -94,7 +94,7 @@ export default function NotificationSettingsPage() {
         </div>
         {!contact.verifiedAt && contact.channel !== "push" && <div className="flex flex-wrap items-center gap-2">
           <button className="btn btn-ghost text-xs" disabled={!contact.consentAt || sendCode.isPending} onClick={() => sendCode.mutate(contact.id)}>{sendCode.isPending ? "Sending…" : "Send verification code"}</button>
-          <input className="field max-w-36" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={codes[contact.id] ?? ""} onChange={(event) => setCodes((old) => ({ ...old, [contact.id]: event.target.value.replace(/\\D/g, "").slice(0, 6) }))} aria-label={`Verification code for ${contact.channel}`} />
+          <input className="field max-w-36" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={codes[contact.id] ?? ""} onChange={(event) => setCodes((old) => ({ ...old, [contact.id]: event.target.value.replace(/\D/g, "").slice(0, 6) }))} aria-label={`Verification code for ${contact.channel}`} />
           <button className="btn btn-primary text-xs" disabled={(codes[contact.id] ?? "").length !== 6 || verifyCode.isPending} onClick={() => verifyCode.mutate({ contactId: contact.id, code: codes[contact.id]! })}>Verify</button>
         </div>}
         {contact.channel === "push" && <p className="text-xs text-steel">Browser push delivery is not configured yet. This channel cannot be enabled.</p>}
