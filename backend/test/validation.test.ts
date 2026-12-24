@@ -86,6 +86,18 @@ describe("config", () => {
     expect(() => loadConfig({ ...base, CHAIN_ID: "424242" } as never)).toThrow(/Unknown CHAIN_ID/);
     expect(() => loadConfig({ ...base, ESCROW_ADDRESS: "0x123" } as never)).toThrow(/Invalid environment/);
   });
+  it("requires DID_WEB_DOMAIN to be a hostname, not a URL or path", () => {
+    const proofing = {
+      IDENTITY_PROOFING_VERIFY_URL: "https://proofing.example.org/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://proofing.example.org",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+    };
+    expect(() => loadConfig({ ...base, ...proofing, DID_WEB_DOMAIN: "https://identity.example.org" } as never)).toThrow(/hostname/);
+    expect(() => loadConfig({ ...base, ...proofing, DID_WEB_DOMAIN: "identity.example.org/users" } as never)).toThrow(/hostname/);
+    expect(loadConfig({ ...base, ...proofing, DID_WEB_DOMAIN: "identity.example.org" } as never).identityProofing?.didWebDomain).toBe("identity.example.org");
+  });
+
   it("requires the actual deployment block for a deployed production indexer", () => {
     const production = { ...base, NODE_ENV: "production", CHAIN_ID: "80002" };
     expect(() => loadConfig({ ...production, START_BLOCK: "0" } as never)).toThrow(/START_BLOCK must be set to the actual contract deployment block/);
