@@ -11,6 +11,9 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/deals/new", label: "New deal" },
   { href: "/activity", label: "Activity" },
+  { href: "/identity", label: "Identity & roles" },
+  { href: "/settings/notifications", label: "Notifications" },
+  { href: "/deals/new-v2", label: "Neutral-arbiter deal" },
 ];
 
 export function Header() {
