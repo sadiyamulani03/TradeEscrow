@@ -272,8 +272,8 @@ contract IdentityArbiterRegistry {
         ) return false;
         if (
             arbiter == exporter || arbiter == importer || _sameIdentity(arbiter, exporter)
-                || _sameIdentity(arbiter, importer) || conflicts[arbiter][exporter] || conflicts[arbiter][importer]
-                || identityConflicts[arbiter][walletDid[exporter]] || identityConflicts[arbiter][walletDid[importer]]
+                || _sameIdentity(arbiter, importer) || identityConflicts[arbiter][walletDid[exporter]]
+                || identityConflicts[arbiter][walletDid[importer]]
         ) return false;
         for (uint256 i = 0; i < requiredSkills.length; ++i) if (!expertise[arbiter][requiredSkills[i]]) return false;
         return true;
