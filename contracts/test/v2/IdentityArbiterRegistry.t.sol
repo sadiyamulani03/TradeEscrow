@@ -94,6 +94,25 @@ contract IdentityArbiterRegistryTest is Test {
         assertFalse(registry.isEligible(arbiter, exporter, importer, requiredSkills));
     }
 
+    function test_rejectedAndRevokedRolesCannotBeReapproved() public {
+        vm.prank(reviewer);
+        registry.registerIdentity(arbiter, keccak256("arbiter-did"));
+
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, arbiterRole, false, bytes32(0), 0);
+        vm.prank(reviewer);
+        vm.expectRevert(IdentityArbiterRegistry.InvalidInput.selector);
+        registry.reviewRole(arbiter, arbiterRole, true, keccak256("replacement"), uint40(block.timestamp + 30 days));
+
+        vm.prank(reviewer);
+        registry.reviewRole(arbiter, keccak256("exporter"), true, keccak256("exporter-credential"), uint40(block.timestamp + 30 days));
+        vm.prank(reviewer);
+        registry.revokeRole(arbiter, keccak256("exporter"));
+        vm.prank(reviewer);
+        vm.expectRevert(IdentityArbiterRegistry.InvalidInput.selector);
+        registry.reviewRole(arbiter, keccak256("exporter"), true, keccak256("replacement"), uint40(block.timestamp + 30 days));
+    }
+
     function test_profileUpdateReplacesOldExpertise() public {
         bytes32 electronics = keccak256("electronics");
         bytes32 textiles = keccak256("textiles");
