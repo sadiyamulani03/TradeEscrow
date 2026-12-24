@@ -616,9 +616,9 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       await exec(
         db,
         `INSERT INTO notification_contacts (wallet_address, channel, destination, enabled, verified_at, consent_at, created_at, updated_at)
-         VALUES (?, ?, ?, TRUE, NULL, NULL, ?, ?)
-         ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), consent_at = IF(VALUES(consent) = TRUE AND consent_at IS NULL, ?, consent_at), updated_at = VALUES(updated_at)`,
-        [user.toLowerCase(), body.data.channel, body.data.destination, now, now],
+         VALUES (?, ?, ?, TRUE, NULL, IF(? = TRUE, ?, NULL), ?, ?)
+         ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), consent_at = VALUES(consent_at), updated_at = VALUES(updated_at)`,
+        [user.toLowerCase(), body.data.channel, body.data.destination, body.data.consent, now, now, now],
       );
     } catch {
       return reply.code(409).send({ error: "Contact could not be registered" });
