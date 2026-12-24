@@ -9,6 +9,12 @@ export interface IndexerOptions {
   confirmations: number;
   chunk: number;
   reorgDepth: number;
+  /** ABI used to parse logs; defaults to the V1 escrow ABI. */
+  abi?: Abi;
+  /** Prefix for cursor keys so V1 and V2 indexers never collide. */
+  cursorPrefix?: string;
+  /** Address recorded as the source contract on every indexed event and deal row. */
+  contractAddress?: `0x${string}`;
 }
 
 export interface IndexerStatus {
@@ -43,7 +49,7 @@ export class Indexer {
   ) {}
 
   async lastBlock(): Promise<number> {
-    const v = await kvGet(this.pool, "last_block");
+    const v = await kvGet(this.pool, `${this.opts.cursorPrefix ?? ""}last_block`);
     this.last = v === undefined ? this.opts.startBlock - 1 : Number(v);
     return this.last;
   }
@@ -65,8 +71,10 @@ export class Indexer {
 
   /** Detect a reorg by comparing the stored hash of our last block with the chain; rewind if different. */
   private async handleReorg(): Promise<void> {
+    const hashKey = `${this.opts.cursorPrefix ?? ""}last_hash`;
+    const blockKey = `${this.opts.cursorPrefix ?? ""}last_block`;
     const last = await this.lastBlock();
-    const storedHash = await kvGet(this.pool, "last_hash");
+    const storedHash = await kvGet(this.pool, hashKey);
     if (last < this.opts.startBlock || !storedHash) return;
     // A temporary RPC failure is not evidence of a chain reorganisation.
     // Let the polling loop retry instead of deleting valid indexed history.
@@ -77,11 +85,11 @@ export class Indexer {
     this.log.info({ last, newLast }, "reorg detected, rewinding");
     this.reorgsDetected++;
     await tx(this.pool, async (c) => {
-      const affected = await rows<{ deal_id: string }>(c, "SELECT DISTINCT deal_id FROM events WHERE block_number > ?", [newLast]);
-      await exec(c, "DELETE FROM events WHERE block_number > ?", [newLast]);
+      const affected = await rows<{ deal_id: string }>(c, "SELECT DISTINCT deal_id FROM events WHERE block_number > ? AND contract_address = ?", [newLast, this.opts.contractAddress ?? this.opts.escrow]);
+      await exec(c, "DELETE FROM events WHERE block_number > ? AND contract_address = ?", [newLast, this.opts.contractAddress ?? this.opts.escrow]);
       await rebuildDeals(c, affected.map((r) => r.deal_id));
-      await kvSet(c, "last_block", String(newLast));
-      await kvSet(c, "last_hash", ""); // hash at newLast is unknown; accept it and re-sync forward
+      await kvSet(c, blockKey, String(newLast));
+      await kvSet(c, hashKey, ""); // hash at newLast is unknown; accept it and re-sync forward
     });
     this.last = newLast;
   }
@@ -97,10 +105,12 @@ export class Indexer {
     let from = (await this.lastBlock()) + 1;
     let total = 0;
     const startedAt = from;
+    const abi = this.opts.abi ?? escrowAbi as Abi;
+    const contractAddress = this.opts.contractAddress ?? this.opts.escrow;
     while (from <= safe) {
       const initialTo = Math.min(from + this.opts.chunk - 1, safe);
       const { logs, toBlock } = await this.fetchLogsWithRetry(from, initialTo);
-      const parsed = parseEventLogs({ abi: escrowAbi as Abi, logs, strict: false });
+      const parsed = parseEventLogs({ abi, logs, strict: false });
 
       const blockNums = [...new Set([...parsed.map((l) => Number(l.blockNumber)), toBlock])];
       const blocks = new Map<number, { time: number; hash: string }>();
@@ -124,6 +134,7 @@ export class Indexer {
           blockHash: b.hash,
           blockTime: b.time,
           dealId: String(args.dealId).toLowerCase(),
+          sourceAddress: contractAddress.toLowerCase(),
           name,
           args: Object.fromEntries(Object.entries(args).map(([k, v]) => [k, ser(v)])),
         });
@@ -134,14 +145,14 @@ export class Indexer {
         for (const ev of events) {
           const res = await exec(
             c,
-            `INSERT IGNORE INTO events (block_number, log_index, tx_hash, block_hash, block_time, deal_id, name, args)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [ev.blockNumber, ev.logIndex, ev.txHash, ev.blockHash, ev.blockTime, ev.dealId, ev.name, JSON.stringify(ev.args)],
+            `INSERT IGNORE INTO events (block_number, log_index, tx_hash, block_hash, block_time, deal_id, name, args, contract_address)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [ev.blockNumber, ev.logIndex, ev.txHash, ev.blockHash, ev.blockTime, ev.dealId, ev.name, JSON.stringify(ev.args), ev.sourceAddress ?? contractAddress],
           );
           if (res.affectedRows > 0) await applyEvent(c, ev);
         }
-        await kvSet(c, "last_block", String(toBlock));
-        await kvSet(c, "last_hash", blocks.get(toBlock)!.hash);
+        await kvSet(c, `${this.opts.cursorPrefix ?? ""}last_block`, String(toBlock));
+        await kvSet(c, `${this.opts.cursorPrefix ?? ""}last_hash`, blocks.get(toBlock)!.hash);
       });
       this.last = toBlock;
       total += events.length;

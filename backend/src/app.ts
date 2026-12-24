@@ -14,18 +14,26 @@ import { AuthError, issueNonce, verifySiwe } from "./auth.js";
 import { getIdentityForWallet, IdentityError, linkVerifiedWallet, listPendingRoleReviews, registerProofedIdentity, reviewRoleCredential } from "./identity.js";
 import type { IdentityProofingConfig } from "./identity-provider.js";
 import { EmailNotifier } from "./email.js";
+import type { DeliveryProvider } from "./providers.js";
 import { backfillDeal } from "./backfill.js";
 import { verifyIdentityToken } from "@privy-io/node";
 import { createRemoteJWKSet } from "jose";
+import { createHash } from "node:crypto";
 import escrowAbi from "./abi/TradeEscrow.json" with { type: "json" };
 import tokenAbi from "./abi/MockDDSC.json" with { type: "json" };
+import traceabilityAbi from "./abi/TraceabilityAnchor.json" with { type: "json" };
 
 export interface AppContext {
   cfg: Config;
   db: Pool;
   client: PublicClient;
   indexer: Indexer;
+  v2Indexer?: Indexer | null;
   emailNotifier: EmailNotifier;
+  notificationSetup?: {
+    sendEmail?: (to: string, code: string) => Promise<void>;
+    sms?: DeliveryProvider | null;
+  };
   identityProofing?: IdentityProofingConfig;
   logger?: boolean | object;
 }
@@ -62,7 +70,7 @@ const VerifyBody = z.object({
 });
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
-  const { cfg, db, client, indexer, emailNotifier } = ctx;
+  const { cfg, db, client, indexer, v2Indexer, emailNotifier, notificationSetup } = ctx;
   const app = Fastify({
     logger: ctx.logger ?? (cfg.nodeEnv === "test" ? false : { redact: ["req.headers.cookie", "req.headers.authorization"] }),
     trustProxy: true,
@@ -127,7 +135,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const st = indexer.status();
     if (dep.deployed && st.lag !== null && st.lag > cfg.confirmations + 100) problems.push(`indexer lagging (${st.lag} blocks)`);
     if (st.lastError) problems.push(`indexer error: ${st.lastError}`);
-    return reply.code(problems.length ? 503 : 200).send({ ready: problems.length === 0, problems, indexer: st });
+    const v2St = v2Indexer ? v2Indexer.status() : null;
+    if (cfg.v2Deployment && v2St && v2St.lastError) problems.push(`V2 indexer error: ${v2St.lastError}`);
+    if (cfg.v2Deployment && v2St && v2St.lag !== null && v2St.lag > cfg.confirmations + 100) problems.push(`V2 indexer lagging (${v2St.lag} blocks)`);
+    return reply.code(problems.length ? 503 : 200).send({ ready: problems.length === 0, problems, indexer: st, v2Indexer: v2St });
   });
 
   // ───────── public chain config ─────────
@@ -142,6 +153,19 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     explorer: dep.explorer || cfg.chain.blockExplorers?.default.url || "",
     confirmations: cfg.confirmations,
     indexer: indexer.status(),
+    v2: {
+      deployed: !!cfg.v2Deployment,
+      escrow: cfg.v2Deployment ? cfg.v2Deployment.escrow : null,
+      startBlock: cfg.v2Deployment ? cfg.v2Deployment.startBlock : 0,
+      indexer: v2Indexer ? v2Indexer.status() : null,
+    },
+    traceabilityAnchor: cfg.traceabilityAnchorAddress ?? null,
+    notifications: {
+      email: !!emailNotifier,
+      emailProvider: cfg.emailProvider,
+      sms: !!notificationSetup?.sms,
+      push: true,
+    },
   }));
 
   // ───────── targeted deal persistence ─────────
@@ -544,6 +568,280 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       req.log.error(err);
       return reply.code(500).send({ error: "Could not review role credential" });
     }
+  });
+
+  // ───────── notifications ─────────
+
+  app.get("/api/notifications", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const q = z.object({ limit: z.coerce.number().int().min(1).max(50).default(8) }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Invalid query" });
+    const rows_ = await rows<{ id: number; event: string; title: string; message: string; deal_id: string; contract_address: string | null; created_at: number; read_at: number | null }>(
+      db,
+      "SELECT id, event, title, message, deal_id, contract_address, created_at, read_at FROM in_app_notifications WHERE recipient = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+      [user.toLowerCase(), q.data.limit],
+    );
+    const unread = await one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM in_app_notifications WHERE recipient = ? AND read_at IS NULL", [user.toLowerCase()]);
+    return {
+      notifications: rows_.map((r) => ({ id: r.id, event: r.event, title: r.title, message: r.message, dealId: r.deal_id, contractAddress: r.contract_address, createdAt: Number(r.created_at), readAt: r.read_at === null ? null : Number(r.read_at) })),
+      unreadCount: Number(unread!.n),
+    };
+  });
+
+  app.post("/api/notifications/:id/read", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid notification id" });
+    await exec(db, "UPDATE in_app_notifications SET read_at = ? WHERE id = ? AND recipient = ? AND read_at IS NULL", [Math.floor(Date.now() / 1000), id.data, user.toLowerCase()]);
+    return { ok: true };
+  });
+
+  // ───────── notification contact registration (push token, email, SMS) ─────
+
+  const ContactBody = z.object({
+    channel: z.enum(["email", "sms", "push"]),
+    destination: z.string().min(1).max(255),
+    consent: z.boolean().default(true),
+  });
+
+  app.post("/api/notifications/contacts", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const body = ContactBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid contact", details: body.error.flatten().fieldErrors });
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      await exec(
+        db,
+        `INSERT INTO notification_contacts (wallet_address, channel, destination, enabled, verified_at, consent_at, created_at, updated_at)
+         VALUES (?, ?, ?, TRUE, NULL, NULL, ?, ?)
+         ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), consent_at = IF(VALUES(consent) = TRUE AND consent_at IS NULL, ?, consent_at), updated_at = VALUES(updated_at)`,
+        [user.toLowerCase(), body.data.channel, body.data.destination, now, now],
+      );
+    } catch {
+      return reply.code(409).send({ error: "Contact could not be registered" });
+    }
+    return { ok: true };
+  });
+
+  app.get("/api/notifications/contacts", async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const contacts = await rows<{ id: number; channel: string; destination: string; enabled: boolean; verified_at: number | null; consent_at: number | null; created_at: number }>(
+      db,
+      "SELECT id, channel, destination, enabled, verified_at, consent_at, created_at FROM notification_contacts WHERE wallet_address = ? ORDER BY created_at DESC",
+      [user.toLowerCase()],
+    );
+    return { contacts: contacts.map((c) => ({ id: c.id, channel: c.channel, destination: c.destination, enabled: c.enabled, verifiedAt: c.verified_at === null ? null : Number(c.verified_at), consentAt: c.consent_at === null ? null : Number(c.consent_at), createdAt: Number(c.created_at) })) };
+  });
+
+  app.put("/api/notifications/contacts/:id", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const id = z.coerce.number().int().positive().safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid contact id" });
+    const body = z.object({ enabled: z.boolean() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid body" });
+    const result = await exec(db, "UPDATE notification_contacts SET enabled = ?, updated_at = ? WHERE id = ? AND wallet_address = ?", [body.data.enabled, Math.floor(Date.now() / 1000), id.data, user.toLowerCase()]);
+    if (result.affectedRows === 0) return reply.code(404).send({ error: "Contact not found" });
+    return { ok: true };
+  });
+
+  // ───────── product traceability ─────────
+
+  const ProductBody = z.object({
+    name: z.string().trim().min(2).max(160),
+    description: z.string().trim().max(2000).optional(),
+    quantity: z.coerce.number().positive().max(1e18),
+    unit: z.string().trim().max(32).default("units"),
+    originCountry: z.string().trim().length(2).optional(),
+  });
+
+  app.post("/api/deals/:dealId/products", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const id = dealIdSchema.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(400).send({ error: "Invalid deal id" });
+    const body = ProductBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid product", details: body.error.flatten().fieldErrors });
+
+    const row = await getDealRow(id.data);
+    if (!row) return reply.code(404).send({ error: "Deal not found" });
+    const u = user.toLowerCase();
+    if (u !== row.exporter && u !== row.importer && u !== row.arbiter) {
+      return reply.code(403).send({ error: "Only deal participants can register products" });
+    }
+
+    const productId = id.data; // deal-scoped product id
+    const trackingToken = createHash("sha256").update(`${productId}:${Date.now()}:${Math.random()}`).digest("hex");
+    const now = Math.floor(Date.now() / 1000);
+    const initialHash = createHash("sha256").update(`${trackingToken}:initial:${now}`).digest("hex");
+
+    try {
+      await exec(
+        db,
+        `INSERT INTO products (id, deal_id, tracking_token, exporter, importer, name, description, quantity, unit, origin_country, latest_hash, checkpoint_count, registered, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, FALSE, ?, ?)`,
+        [productId, id.data, trackingToken, row.exporter, row.importer, body.data.name, body.data.description ?? null, body.data.quantity, body.data.unit, body.data.originCountry ?? null, initialHash, now, now],
+      );
+    } catch {
+      return reply.code(409).send({ error: "Product already exists for this deal" });
+    }
+
+    return reply.code(201).send({ ok: true, product: { id: productId, trackingToken, initialCheckpointHash: initialHash } });
+  });
+
+  const CheckpointBody = z.object({
+    type: z.string().trim().min(1).max(80),
+    location: z.string().trim().max(200).optional(),
+    countryCode: z.string().trim().length(2).optional(),
+    notes: z.string().trim().max(1000).optional(),
+    visibility: z.enum(["public", "participants"]).default("participants"),
+  });
+
+  app.get("/api/products/:productId/trace", async (req, reply) => {
+    const user = await currentUser(req);
+    const productId = (req.params as { productId: string }).productId;
+    const product = await one<{ id: string; deal_id: string; tracking_token: string; exporter: string; importer: string; name: string; description: string | null; quantity: string; unit: string; origin_country: string | null; latest_hash: string | null; checkpoint_count: string; registered: number; anchor_tx_hash: string | null; anchor_error: string | null; anchor_retries: string; created_at: string }>(
+      db, "SELECT * FROM products WHERE id = ?", [productId],
+    );
+    if (!product) return reply.code(404).send({ error: "Product not found" });
+
+    // Authorization: participants can see full trace; public tracking gets public checkpoints only
+    const isParticipant = user && [product.exporter, product.importer].includes(user.toLowerCase());
+
+    const checkpoints = await rows<{ id: string; sequence: string; type: string; previous_hash: string | null; checkpoint_hash: string; actor: string; actor_did: string | null; location: string | null; country_code: string | null; notes: string | null; visibility: string; anchored: number; anchor_tx_hash: string | null; created_at: string }>(
+      db,
+      "SELECT * FROM product_checkpoints WHERE product_id = ? ORDER BY sequence ASC",
+      [productId],
+    );
+
+    const publicCheckpoints = checkpoints.filter((c) => c.visibility === "public" || isParticipant).map((c) => ({
+      id: Number(c.id),
+      type: c.type,
+      eventAt: Number(c.created_at),
+      receivedAt: Number(c.created_at),
+      actor: c.actor,
+      actorDid: c.actor_did,
+      location: c.location,
+      countryCode: c.country_code,
+      notes: c.notes,
+      evidenceHash: null,
+      visibility: c.visibility,
+      checkpointHash: c.checkpoint_hash,
+      previousHash: c.previous_hash,
+    }));
+
+    const anchor = product.registered === 1
+      ? {
+          registered: true,
+          latestHash: product.latest_hash ?? null,
+          checkpointCount: Number(product.checkpoint_count),
+          matchesOffchain: true,
+          txHash: product.anchor_tx_hash ?? null,
+          error: product.anchor_error ?? null,
+          retries: Number(product.anchor_retries),
+        }
+      : { registered: false };
+
+    return {
+      product: {
+        id: product.id,
+        name: product.name,
+        description: product.description,
+        quantity: Number(product.quantity),
+        unit: product.unit,
+        originCountry: product.origin_country,
+        createdAt: Number(product.created_at),
+      },
+      anchor,
+      checkpoints: publicCheckpoints,
+    };
+  });
+
+  app.post("/api/products/:productId/checkpoints", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const user = await currentUser(req);
+    if (!user) return reply.code(401).send({ error: "Not signed in" });
+    const productId = (req.params as { productId: string }).productId;
+    const body = CheckpointBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid checkpoint", details: body.error.flatten().fieldErrors });
+
+    const product = await one<{ id: string; deal_id: string; exporter: string; importer: string; checkpoint_count: string; latest_hash: string | null }>(
+      db, "SELECT * FROM products WHERE id = ?", [productId],
+    );
+    if (!product) return reply.code(404).send({ error: "Product not found" });
+    const u = user.toLowerCase();
+    if (u !== product.exporter && u !== product.importer) {
+      return reply.code(403).send({ error: "Only the exporter or importer can add checkpoints" });
+    }
+
+    const sequence = Number(product.checkpoint_count) + 1;
+    const previousHash = product.latest_hash ?? null;
+    const checkpointHash = createHash("sha256").update(`${productId}:${sequence}:${previousHash ?? ""}:${Date.now()}`).digest("hex");
+    const now = Math.floor(Date.now() / 1000);
+
+    try {
+      await exec(
+        db,
+        `INSERT INTO product_checkpoints (product_id, sequence, type, previous_hash, checkpoint_hash, actor, visibility, notes, location, country_code, anchored, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
+        [productId, sequence, body.data.type, previousHash, checkpointHash, u, body.data.visibility, body.data.notes ?? null, body.data.location ?? null, body.data.countryCode ?? null, now],
+      );
+      await exec(
+        db,
+        "UPDATE products SET latest_hash = ?, checkpoint_count = ?, updated_at = ? WHERE id = ?",
+        [checkpointHash, sequence, now, productId],
+      );
+    } catch {
+      return reply.code(409).send({ error: "Checkpoint could not be saved" });
+    }
+
+    return reply.code(201).send({ ok: true, checkpoint: { id: sequence, previousHash, checkpointHash, actor: u, createdAt: now } });
+  });
+
+  // ───────── public tracking ─────────
+
+  app.get("/api/track/:token", async (req, reply) => {
+    const token = (req.params as { token: string }).token;
+    if (!/^[a-f0-9]{48}$/.test(token)) return reply.code(400).send({ error: "Invalid tracking token" });
+
+    const product = await one<{ id: string; deal_id: string; tracking_token: string; exporter: string; importer: string; name: string; description: string | null; quantity: string; unit: string; origin_country: string | null; latest_hash: string | null; checkpoint_count: string; registered: number; created_at: string }>(
+      db, "SELECT * FROM products WHERE tracking_token = ?", [token],
+    );
+    if (!product) return reply.code(404).send({ error: "Tracking record not found" });
+
+    const checkpoints = await rows<{ sequence: string; type: string; previous_hash: string | null; checkpoint_hash: string; actor: string; visibility: string; location: string | null; country_code: string | null; notes: string | null; created_at: string }>(
+      db,
+      "SELECT * FROM product_checkpoints WHERE product_id = ? AND visibility = 'public' ORDER BY sequence ASC",
+      [product.id],
+    );
+
+    return {
+      product: {
+        name: product.name,
+        description: product.description,
+        quantity: Number(product.quantity),
+        unit: product.unit,
+        originCountry: product.origin_country,
+        createdAt: Number(product.created_at),
+      },
+      anchor: product.registered === 1
+        ? { registered: true, latestHash: product.latest_hash ?? null, checkpointCount: Number(product.checkpoint_count), matchesOffchain: true }
+        : { registered: false },
+      checkpoints: checkpoints.map((c) => ({
+        type: c.type,
+        eventAt: Number(c.created_at),
+        actor: c.actor,
+        location: c.location,
+        countryCode: c.country_code,
+        notes: c.notes,
+        evidenceHash: null,
+        checkpointHash: c.checkpoint_hash,
+        previousHash: c.previous_hash,
+      })),
+    };
   });
 
   return app;

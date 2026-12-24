@@ -34,10 +34,13 @@ describe("MySQL schema and migrations", () => {
     expect(t.map((x) => x.TABLE_NAME)).toEqual([
       "deal_meta", "deals", "email_notifications", "events",
       "identity_role_credentials", "identity_role_review_events", "identity_subjects", "identity_wallets",
-      "kv", "nonces", "schema_migrations",
+      "in_app_notifications",
+      "kv", "nonces", "notification_contacts", "notification_deliveries", "product_checkpoints", "products", "schema_migrations",
     ]);
     const amount = await one<{ COLUMN_TYPE: string }>(db, "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deals' AND COLUMN_NAME = 'amount'");
     expect(amount!.COLUMN_TYPE).toMatch(/decimal\(30,0\)/i);
+    const sourceColumns = await rows<{ TABLE_NAME: string; COLUMN_NAME: string }>(db, "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'contract_address' ORDER BY TABLE_NAME");
+    expect(sourceColumns).toEqual([{ TABLE_NAME: "deals", COLUMN_NAME: "contract_address" }, { TABLE_NAME: "events", COLUMN_NAME: "contract_address" }]);
     const engines = await rows<{ ENGINE: string }>(db, "SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()");
     expect(engines.map((e) => e.ENGINE)).toEqual(["InnoDB"]);
   });

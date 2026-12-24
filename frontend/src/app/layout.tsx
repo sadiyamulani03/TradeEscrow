@@ -19,6 +19,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         {/* Runs before paint so the page never flashes the wrong theme. */}
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        {/* Register the push notification service worker. */}
+        <script dangerouslySetInnerHTML={{
+          __html: `
+            if ("serviceWorker" in navigator) {
+              navigator.serviceWorker.register("/sw.js").catch(() => {});
+            }
+          `,
+        }} />
       </head>
       <body>
         <SiteBackground />

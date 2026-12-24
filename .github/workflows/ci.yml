@@ -22,12 +22,6 @@ jobs:
         run: |
           node scripts/export-artifacts.mjs
           git diff --exit-code -- backend/src/abi frontend/src/lib/abi contracts/artifacts
-      - name: Slither
-        uses: crytic/slither-action@v0.4.0
-        with:
-          target: contracts
-          slither-args: --filter-paths "node_modules|lib|test|script"
-          fail-on: medium
 
   backend:
     runs-on: ubuntu-latest

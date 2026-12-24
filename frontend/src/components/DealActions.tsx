@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAccount, useChainId } from "wagmi";
-import { keccak256, type Hex } from "viem";
+import { keccak256, type Abi, type Hex } from "viem";
 import { availableActions, previewSplit, rolesOf, type Action, type ActionKey, type DealView } from "@/lib/deal";
 import { CHAIN, ESCROW, TOKEN } from "@/lib/chain";
 import { escrowAbi, tokenAbi, useNow, useTx } from "@/lib/hooks";
@@ -21,7 +21,7 @@ const WARN: Partial<Record<ActionKey, string>> = {
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_FILE_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/jpg", "text/plain"];
 
-export function DealActions({ deal, token }: { deal: DealView; token: Token }) {
+export function DealActions({ deal, token, escrowAddress, contractAbi }: { deal: DealView; token: Token; escrowAddress?: `0x${string}`; contractAbi?: Abi }) {
   const { address, isConnected } = useAccount();
   const walletChain = useChainId();
   const now = useNow();
@@ -33,13 +33,15 @@ export function DealActions({ deal, token }: { deal: DealView; token: Token }) {
   const roles = rolesOf(deal, address);
   const actions = now ? availableActions(deal, address, { now, allowance: token.allowance, balance: token.balance }) : [];
   const wrongChain = isConnected && walletChain !== CHAIN.id;
+  const E = { address: (escrowAddress ?? ESCROW)!, abi: contractAbi ?? escrowAbi };
+  const escrow = escrowAddress ?? ESCROW;
 
   async function exec(key: ActionKey) {
     const id = deal.id;
     const E = { address: ESCROW!, abi: escrowAbi };
     setConfirming(null);
     switch (key) {
-      case "approveSpend": return tx.run("Allow payment", { address: TOKEN!, abi: tokenAbi, functionName: "approve", args: [ESCROW, deal.amount] });
+      case "approveSpend": return tx.run("Allow payment", { address: TOKEN!, abi: tokenAbi, functionName: "approve", args: [escrow, deal.amount] });
       case "fund": return tx.run("Lock payment", { ...E, functionName: "fund", args: [id] });
       case "cancel": return tx.run("Cancel deal", { ...E, functionName: "cancelUnfunded", args: [id] });
       case "markShipped": return tx.run("Mark shipped", { ...E, functionName: "markShipped", args: [id, evidence] });
