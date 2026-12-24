@@ -151,7 +151,7 @@ describe("event application", () => {
   it("rebuildDeals re-derives a deal identically from stored events", async () => {
     await exec(db, "DELETE FROM events");
     const sourceAddress = A(98);
-    const events = [
+    const events: IndexedEvent[] = [
       { ...OPEN("100000"), sourceAddress }, ev("DealFunded", 2, { amount: "100000" }),
       ev("DealShipped", 3, { evidenceHash: `0x${"cd".repeat(32)}`, shippedAt: "1700000003" }),
       ev("DealReleased", 4, { toExporter: "99000", fee: "1000" }),
