@@ -27,25 +27,6 @@ jobs:
           cd contracts
           pip install slither
           slither . --filter-paths "node_modules|lib|test|script" --json - > /tmp/slither-results.json || true
-          cat > /tmp/check_slither.py << 'PYEOF'
-import json
-d = json.load(open('/tmp/slither-results.json'))
-results = d.get('results', {})
-detectors = results.get('detectors', [])
-high = [x for x in detectors if x.get('impact') == 'High']
-medium = [x for x in detectors if x.get('impact') == 'Medium']
-if high:
-    print(f'HIGH: {len(high)} high severity findings found')
-    for x in high:
-        print(f'  {x.get("description", "")[:120]}')
-    exit(1)
-if medium:
-    print(f'MEDIUM: {len(medium)} medium severity findings found')
-    for x in medium:
-        print(f'  {x.get("description", "")[:120]}')
-    exit(1)
-print('No High or Medium severity Slither findings found')
-PYEOF
           python3 /tmp/check_slither.py
 
   backend:
