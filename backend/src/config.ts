@@ -186,6 +186,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (e.NODE_ENV === "production" && v2Deployment && v2Deployment.startBlock === 0) {
     throw new Error("V2_START_BLOCK must be set to the V2 escrow deployment block in production.");
   }
+  if (e.NODE_ENV === "production" && v2Deployment && !e.IDENTITY_ARBITER_REGISTRY_ADDRESS) {
+    throw new Error("IDENTITY_ARBITER_REGISTRY_ADDRESS is required when V2 is enabled in production.");
+  }
+  if (e.NODE_ENV === "production" && v2Deployment && !e.TRACEABILITY_ANCHOR_ADDRESS) {
+    throw new Error("TRACEABILITY_ANCHOR_ADDRESS is required when V2 is enabled in production.");
+  }
 
   return {
     nodeEnv: e.NODE_ENV,
