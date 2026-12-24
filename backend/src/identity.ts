@@ -179,7 +179,7 @@ export interface ApprovedRoleRegistryEntry {
  * SHA-256 commitment to its provider-issued opaque references. No evidence refs
  * or personal data are exposed to the reviewer UI.
  */
-export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.floor(Date.now() / 1000)) {
+export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.floor(Date.now() / 1000), reviewerWallet?: string) {
   const approved = await rows<{
     did: string;
     wallet_address: string;
@@ -198,6 +198,10 @@ export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.flo
      FROM identity_role_credentials c
      JOIN identity_subjects s ON s.id = c.identity_id
      WHERE s.status = 'verified'
+       AND (? IS NULL OR NOT EXISTS (
+         SELECT 1 FROM identity_wallets reviewer_wallet
+         WHERE reviewer_wallet.identity_id = s.id AND reviewer_wallet.wallet_address = ?
+       ))
        AND c.status = 'approved'
        AND c.expires_at IS NOT NULL
        AND c.expires_at > ?
@@ -207,7 +211,7 @@ export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.flo
        )
      GROUP BY c.id, s.id, s.did, c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
      ORDER BY s.did, c.role`,
-    [now],
+    [reviewerWallet?.toLowerCase() ?? null, reviewerWallet?.toLowerCase() ?? null, now],
   );
   return approved.map((row): ApprovedRoleRegistryEntry => {
     const expiresAt = Number(row.expires_at);
