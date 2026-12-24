@@ -614,7 +614,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     if (!body.success) return reply.code(400).send({ error: "Invalid contact", details: body.error.flatten().fieldErrors });
     if (body.data.channel === "push") return reply.code(501).send({ error: "Browser push delivery is not configured yet. Email and SMS contacts can be verified." });
     if (body.data.channel === "email" && !z.string().email().safeParse(body.data.destination).success) return reply.code(400).send({ error: "Enter a valid email address" });
-    if (body.data.channel === "sms" && !/^\\+[1-9]\\d{7,14}$/.test(body.data.destination.replace(/[\\s()-]/g, ""))) return reply.code(400).send({ error: "Enter a phone number in international format, such as +919876543210" });
+    if (body.data.channel === "sms" && !/^\+[1-9]\d{7,14}$/.test(body.data.destination.replace(/[\s()-]/g, ""))) return reply.code(400).send({ error: "Enter a phone number in international format, such as +919876543210" });
     const now = Math.floor(Date.now() / 1000);
     try {
       await exec(
