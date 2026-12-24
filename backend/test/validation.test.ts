@@ -107,12 +107,27 @@ describe("config", () => {
       IDENTITY_ARBITER_REGISTRY_ADDRESS: `0x${"5".repeat(40)}`,
     };
     expect(() => loadConfig(withRegistry as never)).toThrow(/TRACEABILITY_ANCHOR_ADDRESS/);
-    const configured = loadConfig({
+    const withAnchor = {
       ...withRegistry,
       TRACEABILITY_ANCHOR_ADDRESS: `0x${"6".repeat(40)}`,
+    };
+    expect(() => loadConfig(withAnchor as never)).toThrow(/Trusted identity proofing/);
+    const withProofing = {
+      ...withAnchor,
+      IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify",
+      IDENTITY_PROOFING_API_KEY: "k".repeat(32),
+      IDENTITY_PROOFING_ISSUER: "https://issuer.example",
+      IDENTITY_SUBJECT_HASH_SECRET: "s".repeat(64),
+      DID_WEB_DOMAIN: "identity.example",
+    };
+    expect(() => loadConfig(withProofing as never)).toThrow(/IDENTITY_REVIEWER_WALLETS/);
+    const configured = loadConfig({
+      ...withProofing,
+      IDENTITY_REVIEWER_WALLETS: `0x${"7".repeat(40)}`,
     } as never);
     expect(configured.identityArbiterRegistryAddress).toBe(`0x${"5".repeat(40)}`);
     expect(configured.traceabilityAnchorAddress).toBe(`0x${"6".repeat(40)}`);
+    expect(configured.identityReviewerWallets).toEqual([`0x${"7".repeat(40)}`]);
   });
   it("requires complete trusted identity proofing configuration", () => {
     expect(() => loadConfig({ ...base, IDENTITY_PROOFING_VERIFY_URL: "https://identity.example/verify" } as never))
