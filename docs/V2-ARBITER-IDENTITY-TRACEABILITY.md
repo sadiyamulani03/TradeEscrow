@@ -12,7 +12,7 @@ The registry does not prove that two independently issued DIDs belong to differe
 
 ## Arbiter pool and assignment
 
-Only approved, unexpired `arbiter` credentials can create an arbiter profile. Profiles include active/available flags, a case capacity, and skill hashes. The registry also supports reviewer-recorded conflicts. Exporters and importers cannot call the selection service: only the configured `TradeEscrowV2` requester can request selection.
+Only approved, unexpired `arbiter` credentials can create an arbiter profile. Profiles include active/available flags, a case capacity, and skill hashes. Approved arbiters can manage their own profile from the Identity & Roles page; profile updates replace the full skill set. On-chain reviewers can record or clear arbiter/party conflicts from the same page, and the selector excludes conflicted candidates. Exporters and importers cannot call the selection service: only the configured `TradeEscrowV2` requester can request selection.
 
 `ArbiterSelectionVRF` snapshots every eligible registry arbiter at request time. It excludes the exporter, importer, conflicts, inactive/unavailable arbiters, expired credentials, full capacity, and candidates missing required skills. Chainlink VRF v2.5 supplies the random word. The selector uses rejection sampling to avoid modulo bias, rechecks eligibility at fulfillment, reserves capacity, then calls the escrow callback. A failed/invalidated request must be submitted again; there is no weak-entropy fallback. The pool is bounded at 100 registered arbiter profiles per selection request to cap callback-independent request gas.
 
