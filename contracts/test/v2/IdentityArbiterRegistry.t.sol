@@ -20,6 +20,21 @@ contract IdentityArbiterRegistryTest is Test {
         registry = new IdentityArbiterRegistry(reviewer);
     }
 
+    function test_ownerCanTransferGovernanceToMultisig() public {
+        address governance = makeAddr("multisig-governance");
+        vm.prank(reviewer);
+        registry.transferOwnership(governance);
+        assertEq(registry.owner(), governance);
+
+        vm.prank(reviewer);
+        vm.expectRevert(IdentityArbiterRegistry.Unauthorized.selector);
+        registry.setReviewer(linkedWallet, true);
+
+        vm.prank(governance);
+        registry.setReviewer(linkedWallet, true);
+        assertTrue(registry.reviewers(linkedWallet));
+    }
+
     function test_oneDIDCannotBeRegisteredToTwoPeople() public {
         vm.prank(reviewer);
         registry.registerIdentity(person, didHash);
