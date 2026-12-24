@@ -26,6 +26,9 @@ export DEPLOYER_PRIVATE_KEY=0x...       # throwaway deployer key
 export TOKEN=0x362e7D07DBd944b5D3d96bf7B60Fb8e62E239672
 export VRF_SUBSCRIPTION_ID=<your-funded-amoy-subscription-id>
 export LEGACY_ESCROW=0x23f270cd9471Ec47Abe0b1fEc7B86f35d02c7d54
+# Optional: transfer admin ownership to governance/multisig wallets after setup.
+# export REGISTRY_OWNER=0x...
+# export TRACEABILITY_OWNER=0x...
 npm run deploy:amoy:v2
 ```
 
