@@ -308,7 +308,24 @@ export async function migrate(pool: Pool): Promise<number[]> {
   const c = await pool.getConnection();
   const done: number[] = [];
   try {
-    const [lockRows] = (await c.query("SELECT GET_LOCK('tradeescrow_migrate', 60) AS got")) as unknown as [Array<{ got: number }>];
+    const [lockRows] = (await c.query("SELECT GET_LOCK('tradeescrow_migrate', 60) AS got")) as unknown as [Array<{ got: number }>  {
+    id: 7,
+    name: "notification_contact_verification",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS notification_contact_verifications (
+  wallet_address CHAR(42)        NOT NULL,
+  channel        ENUM('email','sms') NOT NULL,
+  destination    VARCHAR(255)    NOT NULL,
+  code_hash      CHAR(64)        NOT NULL,
+  expires_at     BIGINT UNSIGNED NOT NULL,
+  attempts       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at     BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (wallet_address, channel, destination),
+  KEY notification_contact_verification_expiry (expires_at)
+) ${OPTS}`,
+    ],
+  },
+];
     if (lockRows[0]?.got !== 1) throw new Error("Could not acquire the migration lock");
 
     await c.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
