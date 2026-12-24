@@ -31,7 +31,7 @@
 - A generic HTTPS identity-proofing gateway adapter, wallet-bound proof validation and environment configuration are implemented. Trusted provider/gateway onboarding and API credentials are still unavailable, so the endpoint remains fail-closed. One-human/one-DID depends on the configured provider returning a stable, deduplicated subject identifier and enforcing duplicate-person checks.
 - V2 is not deployed. It requires a funded Chainlink VRF v2.5 subscription, the selector added as a consumer, reviewer wallet setup, verified DID/role records, an arbiter pool, and the exact V2 escrow deployment block/address in backend and frontend configuration.
 - The revised traceability contract requires deployment with `LEGACY_ESCROW` set if V1 deals should also use the anchor. Configure `TRACEABILITY_ANCHOR_ADDRESS` in the backend and `NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS` in the frontend.
-- Local dependency installation, backend/frontend typechecks and builds, all test suites, Foundry compilation and tests, MySQL migrations and both indexers have been run against a local Anvil chain and MySQL 8 and pass (see docs/FINAL-VERIFICATION-REPORT.md). End-to-end tests against Polygon Amoy have not been run and require a live RPC and funded accounts.
+- GitHub CI run 51600572912 passed the backend typecheck, test suite and build, frontend checks/build and V1/V2 Foundry build/tests. The newest documentation and identity-readiness UI commits are in a follow-up CI run. Polygon Amoy end-to-end tests have not been run and require a live RPC and funded accounts.
 - The implementation work is on a draft feature branch / PR. It has not been merged to main, and no Render, Vercel or on-chain deployment has been performed.
 
 ## Required release gate
