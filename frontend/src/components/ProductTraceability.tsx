@@ -80,7 +80,7 @@ export function ProductTraceability({ deal }: { deal: DealView }) {
       <label className="block text-sm">Description (optional)<textarea className="field mt-1" rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
       <button className="btn btn-primary" disabled={createProduct.isPending || !name.trim() || !(Number(quantity) > 0) || !unit.trim()}>{createProduct.isPending ? "Registering…" : "Register product"}</button>
       {createProduct.isError && <p role="alert" className="text-sm text-port">{createProduct.error.message}</p>}
-      <p className="text-xs text-steel">Requires an approved exporter role. {TRACEABILITY_ANCHOR ? "Product and checkpoint hashes are committed to the configured Polygon anchor contract; documents and personal data remain off-chain." : "On-chain anchoring is not configured yet; checkpoints currently use the off-chain hash chain only."}</p>
+      <p className="text-xs text-steel">Only the deal exporter can register a product. {TRACEABILITY_ANCHOR ? "Product and checkpoint hashes are committed to the configured Polygon anchor contract; documents and personal data remain off-chain." : "On-chain anchoring is not configured yet; checkpoints currently use the off-chain hash chain only."}</p>
     </form>}
 
     {products.isLoading && <p className="text-sm text-steel">Loading products…</p>}
