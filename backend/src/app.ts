@@ -699,8 +699,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     const row = await getDealRow(id.data);
     if (!row) return reply.code(404).send({ error: "Deal not found" });
     const u = user.toLowerCase();
-    if (u !== row.exporter && u !== row.importer && u !== row.arbiter) {
-      return reply.code(403).send({ error: "Only deal participants can register products" });
+    if (u !== row.exporter) {
+      return reply.code(403).send({ error: "Only the exporter can register a product for this deal" });
     }
 
     const productId = id.data; // deal-scoped product id
