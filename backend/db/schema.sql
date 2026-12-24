@@ -262,3 +262,5 @@ CREATE TABLE IF NOT EXISTS notification_contact_verifications (
   PRIMARY KEY (wallet_address, channel, destination),
   KEY notification_contact_verification_expiry (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE in_app_notifications ADD COLUMN contract_address CHAR(42) NULL;
