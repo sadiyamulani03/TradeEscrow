@@ -466,7 +466,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       return reply.code(201).send({ ok: true, identity });
     } catch (err) {
       if (err instanceof IdentityError) {
-        const status = err.code === "WALLET_ALREADY_LINKED" ? 409
+        const status = err.code === "WALLET_ALREADY_LINKED" || err.code === "WALLET_LINK_REQUIRED" ? 409
           : err.code === "INVALID_WALLET" || err.code === "INVALID_REVIEW" ? 400
           : 403;
         return reply.code(status).send({ error: err.message, code: err.code });
