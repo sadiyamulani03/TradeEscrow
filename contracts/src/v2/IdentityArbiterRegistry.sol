@@ -124,6 +124,13 @@ contract IdentityArbiterRegistry {
     {
         if (walletDid[wallet] == bytes32(0) || role == bytes32(0)) revert InvalidInput();
         if (_isSameReviewerIdentity(msg.sender, wallet)) revert Unauthorized();
+        RoleCredential storage current = roleCredentials[walletDid[wallet]][role];
+        // Rejected, suspended and revoked credentials are terminal. A later provider
+        // sync must never silently restore a role that an independent reviewer disabled.
+        if (
+            current.status == RoleStatus.Rejected || current.status == RoleStatus.Suspended
+                || current.status == RoleStatus.Revoked
+        ) revert InvalidInput();
         if (approved && (proofHash == bytes32(0) || expiresAt <= block.timestamp)) revert InvalidInput();
         RoleStatus status = approved ? RoleStatus.Approved : RoleStatus.Rejected;
         roleCredentials[walletDid[wallet]][role] = RoleCredential(status, proofHash, approved ? expiresAt : 0);
