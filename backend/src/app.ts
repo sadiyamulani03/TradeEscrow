@@ -798,6 +798,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
         unit: product.unit,
         originCountry: product.origin_country,
         createdAt: Number(product.created_at),
+        initialCheckpointHash: checkpoints[0]?.previous_hash ?? product.latest_hash ?? null,
       },
       anchor,
       checkpoints: publicCheckpoints,
