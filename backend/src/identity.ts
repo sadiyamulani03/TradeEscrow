@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { exec, one, rows, tx, type Pool } from "./db.js";
 import type { IdentityProofingConfig } from "./identity-provider.js";
 
@@ -161,6 +161,68 @@ export async function listPendingRoleReviews(pool: Pool): Promise<PendingRoleRev
     createdAt: Number(r.created_at),
     issuer: r.issuer,
   }));
+}
+
+export interface ApprovedRoleRegistryEntry {
+  did: string;
+  wallet: string;
+  role: IdentityRole;
+  expiresAt: number;
+  proofHash: `0x${string}`;
+}
+
+/**
+ * Return only the latest currently approved role per DID, with a deterministic
+ * SHA-256 commitment to its provider-issued opaque references. No evidence refs
+ * or personal data are exposed to the reviewer UI.
+ */
+export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.floor(Date.now() / 1000)) {
+  const approved = await rows<{
+    did: string;
+    wallet_address: string;
+    role: IdentityRole;
+    issuer: string;
+    credential_ref: string | null;
+    evidence_ref: string | null;
+    expires_at: number;
+  }>(
+    pool,
+    `SELECT s.did, MIN(w.wallet_address) AS wallet_address, c.role, c.issuer,
+            c.credential_ref, c.evidence_ref, c.expires_at
+     FROM identity_role_credentials c
+     JOIN identity_subjects s ON s.id = c.identity_id
+     JOIN identity_wallets w ON w.identity_id = s.id
+     WHERE s.status = 'verified'
+       AND c.status = 'approved'
+       AND c.expires_at IS NOT NULL
+       AND c.expires_at > ?
+       AND c.id = (
+         SELECT MAX(latest.id) FROM identity_role_credentials latest
+         WHERE latest.identity_id = c.identity_id AND latest.role = c.role
+       )
+     GROUP BY c.id, s.did, c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
+     ORDER BY s.did, c.role`,
+    [now],
+  );
+  return approved.map((row): ApprovedRoleRegistryEntry => {
+    const expiresAt = Number(row.expires_at);
+    const commitment = createHash("sha256").update(JSON.stringify([
+      "tradeescrow-role-credential-v1",
+      row.did,
+      row.role,
+      row.issuer,
+      row.credential_ref,
+      row.evidence_ref,
+      expiresAt,
+    ])).digest("hex");
+    return {
+      did: row.did,
+      wallet: row.wallet_address,
+      role: row.role,
+      expiresAt,
+      proofHash: `0x${commitment}`,
+    };
+  });
 }
 
 /**
