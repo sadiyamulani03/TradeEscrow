@@ -6,7 +6,7 @@ import { useAccount, useChainId, usePublicClient } from "wagmi";
 import { isAddress, keccak256, parseEventLogs, toBytes, type Abi, type Hex } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import escrowV2Json from "@/lib/abi/TradeEscrowV2.json";
-import { CHAIN, ESCROW_V2, TOKEN } from "@/lib/chain";
+import { CHAIN, ESCROW_V2, IDENTITY_ARBITER_REGISTRY, TOKEN, TRACEABILITY_ANCHOR } from "@/lib/chain";
 import { useMounted, useTokenInfo, useTx } from "@/lib/hooks";
 import { parseAmount } from "@/lib/format";
 import { dur } from "@/lib/deal";
@@ -61,7 +61,7 @@ export default function NewV2DealPage() {
     if (selection.data?.kind === "failed") { setRequest(null); setSelectionFailed(true); }
   }, [selection.data, router]);
   if (!mounted) return null;
-  if (!ESCROW_V2) return <main className="mx-auto max-w-2xl py-16"><h1 className="display text-3xl">TradeEscrow V2 is not configured</h1><p className="mt-3 text-steel">Set NEXT_PUBLIC_ESCROW_V2_ADDRESS only after the V2 registry, VRF selector, escrow and funded subscription are deployed and configured.</p></main>;
+  if (!ESCROW_V2 || !IDENTITY_ARBITER_REGISTRY || !TRACEABILITY_ANCHOR) return <main className="mx-auto max-w-2xl py-16"><h1 className="display text-3xl">TradeEscrow V2 is not fully configured</h1><p className="mt-3 text-steel">V2 deal creation stays disabled until the V2 escrow, identity/arbiter registry and traceability anchor addresses are configured in the existing frontend deployment.</p></main>;
 
   async function submit() {
     if (!address || !amount || errors.length || !client || !ESCROW_V2) return;
