@@ -134,6 +134,12 @@ The first release should keep personal data and full credentials off-chain. On-c
 
 The contract must not trust a frontend role flag. Any role required for contract authorization must be enforced by contract state or a verifiable, authenticated authorization mechanism.
 
+### Publishing approved credentials to the V2 registry
+
+The Identity & Roles page now has a reviewer-only synchronization panel. It reads the configured registry, checks whether the DID and role commitment are already present, and asks the connected on-chain reviewer wallet to submit the required transactions. The backend returns only the DID, a linked wallet address, role, expiry, and a SHA-256 commitment; it never returns the provider's credential/evidence references. The commitment is calculated over the versioned canonical tuple `["tradeescrow-role-credential-v1", did, role, issuer, credentialRef, evidenceRef, expiresAt]`. It is an audit commitment to the provider-verified database record, not a substitute for the provider's original proof or independent due diligence.
+
+The on-chain registry reviewer allowlist must include the same wallet that is configured in `IDENTITY_REVIEWER_WALLETS`. The frontend must be configured with `NEXT_PUBLIC_IDENTITY_ARBITER_REGISTRY_ADDRESS`, and the backend with `IDENTITY_ARBITER_REGISTRY_ADDRESS`. The V2 deploy recorder prints both values. The first role synchronization for a DID registers its primary wallet and DID hash, then publishes the role commitment. Subsequent roles reuse the registered DID controller. Secondary wallets still need the on-chain wallet-link request/acceptance flow before they can transact as that DID.
+
 ### On-chain registry enforcement
 
 The V2 `IdentityArbiterRegistry` enforces DID-hash uniqueness, requires a newly linked wallet to accept its own wallet-link request, and checks approved, unexpired role credentials at the point of use. A reviewer cannot approve, suspend, or revoke a role belonging to the reviewer's own registered DID, including through another wallet linked to that DID. Approved credentials can be suspended or permanently revoked. Arbiter profile updates replace the complete expertise set rather than silently retaining skills that were removed from the profile.
