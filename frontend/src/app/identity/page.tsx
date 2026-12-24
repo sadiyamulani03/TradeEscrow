@@ -32,7 +32,7 @@ export default function IdentityPage() {
   const appConfig = useQuery({
     queryKey: ["app-config"],
     retry: false,
-    queryFn: () => api<{ identity?: { proofingConfigured: boolean; reviewersConfigured: boolean } }>("/api/config"),
+    queryFn: () => api<{ identity?: { proofingConfigured: boolean; reviewersConfigured: boolean; registryConfigured: boolean; registryAddress: string | null } }>("/api/config"),
   });
   const identity = useQuery({
     queryKey: ["identity", address],
@@ -166,6 +166,10 @@ export default function IdentityPage() {
         </li>)}</ul> : <p className="text-sm text-steel">No pending role reviews.</p>}
     </section>
     {notice && <p role="status" className="rounded-card border border-line p-3 text-sm">{notice}</p>}
-    <p className="text-xs text-steel">Role approval in this interface is an off-chain credential review. Production V2 deals additionally require the approved credentials to be registered in the on-chain identity and arbiter registry.</p>
+    <section className="card glass p-4">
+      <h2 className="heading text-lg">V2 on-chain registry</h2>
+      <p className="mt-2 text-sm text-steel">{appConfig.data?.identity?.registryConfigured ? `Registry configured: ${appConfig.data.identity.registryAddress}` : "The V2 identity registry address is not configured on the backend yet."}</p>
+      <p className="mt-1 text-xs text-steel">Off-chain role approval does not automatically register a DID or role on-chain. V2 deal eligibility remains disabled until the approved identity and role commitments are registered in the deployed registry.</p>
+    </section>
   </main>;
 }
