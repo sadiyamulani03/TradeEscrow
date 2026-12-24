@@ -2,38 +2,56 @@
 
 ## Implemented in this working source
 
-### Identity and neutral arbiter assignment
-- Parallel V2 identity registry supports a unique reviewer-registered DID hash, multiple DID-scoped role credentials, wallet linking accepted by the new wallet, one arbiter profile per DID, reviewer-managed conflicts, capacity and skill eligibility.
-- V2 deal requests require approved exporter/importer credentials and reject parties sharing one DID.
-- Neither party submits an arbiter address. `ArbiterSelectionVRF` snapshots the eligible pool and uses Chainlink VRF v2.5 randomness with rejection sampling; it rechecks eligibility before reserving capacity.
-- V2 `DealOpened` now carries the VRF request ID so the frontend can follow an asynchronous selection to the resulting deal.
-- V1 contract/deal state remains separate and unchanged.
+### One TradeEscrow application
+- The application has one primary deal-creation entry point at `/deals/new` and one canonical assigned-deal detail route.
+- The separate neutral-arbiter navigation and duplicate homepage call-to-action were removed. Old internal URLs redirect for compatibility; there is no separate user-facing V1/V2 product.
+- Existing deployed escrow deals remain on their original immutable contract and continue to use the existing deal reader and database. New neutral-assignment deals use the new contract address within the same application.
 
-### V2 application integration
-- Added a V2 create-deal page with no arbiter input, optional hashed expertise requirements, on-chain request submission, pending-selection monitoring, cancellation, and navigation to the resulting V2 deal.
-- Added a V2 deal detail page that reads live V2 contract state and reuses the existing deal-action logic against the V2 address/ABI.
-- Added a separate V2 backend indexer with its own cursor and ABI. It indexes V2 deal lifecycle events into the existing deal/activity tables and notification pipeline.
-- Added V2 configuration (`V2_ESCROW_ADDRESS`, `V2_START_BLOCK`) and API status/config exposure. Event rows now record their source contract so V1 and V2 reorg rewinds do not delete one another's events.
+### Identity and neutral arbiter assignment
+- A trusted provider-derived stable subject maps to one privacy-preserving DID; the database uniqueness constraint prevents a provider subject from registering twice.
+- One DID can have multiple separately reviewed roles: importer, exporter and arbiter. A wallet is an access credential, not a person identity.
+- Additional wallets require a fresh SIWE signature off-chain and a two-party on-chain link acceptance flow.
+- Role claims require provider-issued opaque credential references, private evidence-vault references and a future expiry. Independent reviewers approve or reject each role; reviewers cannot review their own identity.
+- Rejected, suspended and revoked roles cannot be silently restored by another provider sync. Expired roles require fresh provider evidence and review.
+- Public `did:web` resolution is implemented at `/users/:subjectHash/did.json`. The document contains only the DID identifier; linked wallets, roles, provider references and evidence are not exposed.
+- The on-chain registry stores DID hashes, role commitments and expiry, not identity documents or personal data.
+- Deal requests require approved exporter/importer roles and reject parties that share a DID. Neither party supplies or chooses an arbiter.
+- The selector snapshots the vetted arbiter pool, filters by role, availability, capacity, skills and DID-scoped conflicts, then uses Chainlink VRF v2.5 randomness and rechecks eligibility before reserving capacity.
+
+### Contract and indexer compatibility
+- The original escrow contract remains unchanged for existing deals; the neutral-assignment escrow is deployed separately because Solidity deployments are immutable.
+- Both contract histories are indexed into the existing MySQL database. Source contract addresses are retained on indexed events, deals and lifecycle notifications.
+- Reorg recovery is scoped by contract cursor and preserves the originating contract address.
+- Dashboard, activity and notification links route to the correct contract reader using the source address.
+- Database changes are additive migrations; no replacement database or hosting service is introduced.
 
 ### Product traceability
-- `TraceabilityAnchor` now verifies that product registration is submitted by the exporter and that the parties match an existing V1 or V2 escrow deal.
-- The frontend registers each product and anchors the initial checkpoint, then anchors each accepted checkpoint with its predecessor hash.
-- The public tracking API reads the anchor contract and compares the on-chain head/count with the complete off-chain checkpoint chain; the public page displays the integrity result.
-- Documents, evidence files, private notes and personal data remain off-chain. The anchor contract constructor changed, so any earlier test deployment of that contract must be redeployed.
+- The traceability anchor verifies exporter registration against an existing deal on either escrow contract.
+- Product registration and checkpoints are anchored as hashes; off-chain records retain the detailed journey and private data.
+- The public tracking API compares the on-chain checkpoint head/count with the off-chain hash chain and reports integrity status.
+- Amoy deployment now requires the legacy escrow address so the anchor can verify existing deals, and requires independent registry governance.
 
 ### Notifications
 - Durable email/SMS/FCM delivery queue with verified, consented, enabled contacts, idempotent delivery rows, bounded retries and recovery of stale sending claims.
-- Email/SMS contact OTP verification, explicit consent and per-channel preferences; notification settings page added.
-- Resend and MSG91 adapters support expiring, HMAC-protected email/SMS verification codes. Firebase Cloud Messaging HTTP v1 adapter remains available for FCM tokens, but browser push subscription is deliberately disabled until a compatible Firebase Messaging/Web Push integration is configured.
+- Email/SMS contact verification uses expiring HMAC-protected codes, attempt limits and resend throttling.
+- Resend and MSG91 transports are implemented. Browser push enrollment remains disabled until a compatible browser subscription integration is configured; the server-side FCM transport alone is not presented as live browser push.
 
-## Release blockers / external dependencies
+## Remaining production gates
 
-- A generic HTTPS identity-proofing gateway adapter, wallet-bound proof validation and environment configuration are implemented. Trusted provider/gateway onboarding and API credentials are still unavailable, so the endpoint remains fail-closed. One-human/one-DID depends on the configured provider returning a stable, deduplicated subject identifier and enforcing duplicate-person checks.
-- V2 is not deployed. It requires a funded Chainlink VRF v2.5 subscription, the selector added as a consumer, reviewer wallet setup, verified DID/role records, an arbiter pool, and the exact V2 escrow deployment block/address in backend and frontend configuration.
-- The revised traceability contract requires deployment with `LEGACY_ESCROW` set if V1 deals should also use the anchor. Configure `TRACEABILITY_ANCHOR_ADDRESS` in the backend and `NEXT_PUBLIC_TRACEABILITY_ANCHOR_ADDRESS` in the frontend.
-- GitHub CI run 51600572912 passed the backend typecheck, test suite and build, frontend checks/build and V1/V2 Foundry build/tests. The newest documentation and identity-readiness UI commits are in a follow-up CI run. Polygon Amoy end-to-end tests have not been run and require a live RPC and funded accounts.
-- The implementation work is on a draft feature branch / PR. It has not been merged to main, and no Render, Vercel or on-chain deployment has been performed.
+- Configure and onboard a real trusted identity-proofing provider. The generic HTTPS adapter is fail-closed until its endpoint, API key, issuer, subject-hash secret and permanent DID domain are supplied.
+- Point the permanent DID hostname to the existing backend service or route the DID document path to it.
+- Configure independent reviewer wallets in the existing backend and on-chain registry. The registry owner must be a governance wallet independent of identity subjects.
+- Create/fund the Chainlink VRF v2.5 subscription and add the deployed selector as a consumer.
+- Deploy the identity registry, selector, neutral-assignment escrow and traceability anchor to Polygon Amoy. No deployment transaction has been submitted.
+- Configure the printed contract addresses and start block in the existing Render and Vercel services; preserve their current database and project identities.
+- Configure Resend/MSG91 credentials for live notifications. Browser push requires a completed browser subscription flow.
+- Run end-to-end Amoy tests with real reviewer wallets, verified role records, eligible arbiter pool and funded VRF.
 
-## Required release gate
+## Verification and release state
 
-Confirm the latest CI run passes backend/frontend typechecks, all tests, builds and V1/V2 Foundry tests; test both indexers against MySQL 8 and a local chain; onboard the trusted identity provider and publish resolvable did:web documents; deploy V2 and the revised traceability anchor to Amoy; configure the VRF subscription and reviewer/arbiter registry; configure the existing Render/Vercel services; then run full browser-wallet and public-tracking smoke tests. Keep V1 deals on the V1 contract.
+- GitHub Actions run #301 passed frontend, backend and contracts jobs on the previous implementation head.
+- Subsequent commits add DID resolution, stricter provider evidence validation, deployment safeguards and documentation. Their CI run must pass before merge.
+- All implementation changes are pushed on `feature/unified-tradeescrow` and tracked in PR #16. The PR is open and not merged.
+- No Render production deployment, Vercel production deployment or on-chain transaction has been performed.
+
+The application must remain fail-closed for new neutral-assignment deals until the identity provider, reviewer governance, contract deployment and VRF subscription are configured and verified.
