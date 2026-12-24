@@ -187,11 +187,13 @@ export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.flo
     expires_at: number;
   }>(
     pool,
-    `SELECT s.did, MIN(w.wallet_address) AS wallet_address, c.role, c.issuer,
-            c.credential_ref, c.evidence_ref, c.expires_at
+    `SELECT s.did,
+            (SELECT primary_wallet.wallet_address FROM identity_wallets primary_wallet
+             WHERE primary_wallet.identity_id = s.id
+             ORDER BY primary_wallet.linked_at ASC, primary_wallet.wallet_address ASC LIMIT 1) AS wallet_address,
+            c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
      FROM identity_role_credentials c
      JOIN identity_subjects s ON s.id = c.identity_id
-     JOIN identity_wallets w ON w.identity_id = s.id
      WHERE s.status = 'verified'
        AND c.status = 'approved'
        AND c.expires_at IS NOT NULL
@@ -200,7 +202,7 @@ export async function listApprovedRoleRegistryEntries(pool: Pool, now = Math.flo
          SELECT MAX(latest.id) FROM identity_role_credentials latest
          WHERE latest.identity_id = c.identity_id AND latest.role = c.role
        )
-     GROUP BY c.id, s.did, c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
+     GROUP BY c.id, s.id, s.did, c.role, c.issuer, c.credential_ref, c.evidence_ref, c.expires_at
      ORDER BY s.did, c.role`,
     [now],
   );
